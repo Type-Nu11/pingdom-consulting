@@ -439,7 +439,7 @@ export function ConsultationConversation({ locationScope, state, actions, compos
 
                 {operatingHoursConfirmationTypewriter.isComplete ? (
                   <ConsultationSummaryPanel
-                    locationScope={locationScope}
+                    key={locationScope}
                     categoryLabel={confirmedCategoryLabel}
                     location={confirmedLocation}
                     targetCustomer={confirmedTargetCustomer}

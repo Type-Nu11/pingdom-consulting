@@ -10,7 +10,6 @@ import * as S from './ConsultationSummaryPanel.styles'
 const ADDITIONAL_DETAILS_MAX_LENGTH = 500
 
 type ConsultationSummaryPanelProps = {
-  locationScope: string | null
   categoryLabel: string
   location: LocationSelection
   targetCustomer: TargetCustomerSelection
@@ -30,7 +29,6 @@ type ConsultationSummaryPanelProps = {
 }
 
 export default function ConsultationSummaryPanel({
-  locationScope,
   categoryLabel,
   location,
   targetCustomer,
@@ -55,6 +53,7 @@ export default function ConsultationSummaryPanel({
   const [draftCustomCategory, setDraftCustomCategory] = useState('')
   const [isEmailDialogOpen, setIsEmailDialogOpen] = useState(false)
   const [hasPrivacyConsent, setHasPrivacyConsent] = useState(false)
+  const canEditLocation = !isConfirmed && !isSubmitting
   const emailDialogRef = useRef<HTMLElement>(null)
   const reportButtonRef = useRef<HTMLButtonElement>(null)
   const summaryPanelRef = useRef<HTMLElement>(null)
@@ -206,7 +205,7 @@ export default function ConsultationSummaryPanel({
             <S.EditButton
               type="button"
               onClick={() => setEditingField('location')}
-              disabled={isConfirmed}
+              disabled={!canEditLocation}
             >
               수정
             </S.EditButton>
@@ -250,13 +249,13 @@ export default function ConsultationSummaryPanel({
             </S.EditButton>
           </S.SummaryItem>
 
-          {editingField === 'location' ? (
+          {canEditLocation && editingField === 'location' ? (
             <S.InlineLocationEditor aria-label="희망 장소 수정">
               <LocationSelectionPanel
-                key={locationScope}
                 confirmedLocation={null}
                 initialLocation={location}
                 onConfirm={(nextLocation) => {
+                  if (!canEditLocation) return
                   onLocationChange(nextLocation)
                   setEditingField(null)
                 }}

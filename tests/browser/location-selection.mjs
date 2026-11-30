@@ -14,6 +14,8 @@ const draft = {
 }
 const other = { ...draft, id: 'location-second', title: '두 번째 위치 상담' }
 const summary = { ...legacy, isSummaryConfirmed: false }
+const otherSummary = { ...summary, id: 'location-summary-other', title: '다른 수정 가능 상담' }
+const lockedSummary = { ...legacy, id: 'location-summary-locked', title: '분석을 요청한 상담' }
 const html = (await readFile('index.html', 'utf8')).replace('/src/main.tsx', '/tests/browser/consultation-fixture.jsx')
 const server = await createServer({
   configFile: false, envDir: false, cacheDir: join(output, 'cache'),
@@ -45,7 +47,7 @@ try {
     if (message.type() === 'error' && /<form> cannot|hydration error/i.test(message.text())) errors.push(message.text())
   })
   await page.route('**/*', route => route.request().url().startsWith(base + '/') ? route.continue() : route.abort())
-  await page.addInitScript(sessions => localStorage.setItem('pingdom-ai-consultation-history-v1:901', JSON.stringify({ sessions, activeSessionId: null })), [draft, other, summary])
+  await page.addInitScript(sessions => localStorage.setItem('pingdom-ai-consultation-history-v1:901', JSON.stringify({ sessions, activeSessionId: null })), [draft, other, summary, otherSummary, lockedSummary])
   const button = name => page.getByRole('button', { name, exact: true })
   const input = page.getByRole('textbox', { name: '희망 장소 검색', exact: true })
   const select = button('이 장소로 선택')
@@ -171,7 +173,38 @@ try {
   assert.equal(await input.inputValue(), '')
   assert.equal(await candidate.count(), 0)
 
+  const locationItem = page.getByText('희망 장소', { exact: true }).locator('../..').filter({ has: button('수정') })
+  const editLocation = locationItem.getByRole('button', { name: '수정', exact: true })
+  const editor = page.getByLabel('희망 장소 수정', { exact: true })
+  const editMap = editor.getByLabel('네이버 대한민국 지도')
   await openSession(summary.title)
+  await editLocation.click()
+  await editor.getByRole('button', { name: '지도 보기', exact: true }).click()
+  await editMap.getByText('합성 지도 SDK', { exact: true }).waitFor()
+  await outcome('address', 'hold')
+  const pendingSummaryPoint = await requestCount()
+  await point(editMap, 'click', [38.2, 127.3])
+  await waitForRequest(pendingSummaryPoint)
+  await button(lockedSummary.title).click()
+  await button('분석 요청 완료').waitFor()
+  assert.equal(await editLocation.isDisabled(), true)
+  assert.equal(await editor.count(), 0, 'the former editor must not appear in an already-confirmed consultation')
+  await expectDisposed()
+  assert.equal(await aborted(pendingSummaryPoint), true)
+  await finish(pendingSummaryPoint)
+  const savedSummary = id => page.evaluate(id => JSON.parse(localStorage.getItem('pingdom-ai-consultation-history-v1:901'))
+    .sessions.find(item => item.id === id), id)
+  assert.equal((await savedSummary(lockedSummary.id)).isSummaryConfirmed, true)
+  assert.deepEqual((await savedSummary(lockedSummary.id)).confirmedLocation, lockedSummary.confirmedLocation)
+
+  await openSession(summary.title)
+  await editLocation.click()
+  await editor.getByRole('textbox').fill('저장하지 않을 장소')
+  await button(otherSummary.title).click()
+  assert.equal(await editor.count(), 0, 'editing does not carry over to another editable consultation')
+  await openSession(summary.title)
+  assert.equal(await editor.count(), 0, 'switching back leaves the editor closed')
+
   await button('지도 보기').click()
   await page.getByText('합성 지도 SDK', { exact: true }).waitFor()
   assert.equal(await input.isDisabled(), true)
@@ -183,19 +216,16 @@ try {
   assert.equal(await page.evaluate(() => window.locationQa.markers.at(-1).draggable), false)
   const confirmedMap = await page.evaluate(() => window.locationQa.maps.length - 1)
 
-  const locationItem = page.getByText('희망 장소', { exact: true }).locator('../..').filter({ has: button('수정') })
-  const editor = page.getByLabel('희망 장소 수정', { exact: true })
-  await locationItem.getByRole('button', { name: '수정', exact: true }).click()
+  await editLocation.click()
   assert.equal(await editor.getByRole('textbox').inputValue(), legacy.confirmedLocation.displayName)
   await editor.getByRole('button', { name: '지도 보기', exact: true }).click()
-  const editMap = editor.getByLabel('네이버 대한민국 지도')
   await editMap.getByText('합성 지도 SDK', { exact: true }).waitFor()
   await point(editMap, 'click', [38.4, 127.5])
   await editor.getByText(/위도 38\.400000/).waitFor()
   await editor.getByRole('button', { name: '장소 수정 취소', exact: true }).click()
   await page.waitForFunction(() => window.locationQa.maps.at(-1).destroyed === true)
   assert.equal((await stats()).liveMaps, 1, 'cancelling the editor leaves the read-only map open')
-  await locationItem.getByRole('button', { name: '수정', exact: true }).click()
+  await editLocation.click()
   assert.equal(await editor.getByText(/위도 37\.500000/).count(), 1)
   await editor.getByRole('button', { name: '지도 보기', exact: true }).click()
   await editMap.getByText('합성 지도 SDK', { exact: true }).waitFor()

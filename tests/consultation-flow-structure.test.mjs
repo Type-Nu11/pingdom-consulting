@@ -196,8 +196,7 @@ function expandLayout(statement) {
     assert.equal(startProps[prop].getText(), prop)
   }
   const messages = reindent(viewReturn('ConsultationConversation').getText(), 8)
-    .replace(/^\s*key=\{locationScope\}\n/m, '')
-    .replace(/^\s*locationScope=\{locationScope\}\n/m, '')
+    .replace(/^\s*key=\{locationScope\}\n/gm, '')
     .replace('{accountEmail}', '{user.email}')
     .replace(': hasAnalysisReport ?', ': locationAnalysisReport ?')
     .replace('{composer}', () => `{${reindent(conversationProps.composer.getText(), 6)}}`)
