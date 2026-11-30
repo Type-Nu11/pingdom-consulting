@@ -70,6 +70,12 @@ try {
       if (width <= 640) await page.setViewportSize({ width, height })
     }
     await page.goto(base)
+    await page.getByRole('button', { name: '로그아웃', exact: true }).waitFor()
+    assert.equal(
+      await page.getByRole('button', { name: '새 상담', exact: true }).isVisible(),
+      width > 768,
+      'the sidebar remains hidden on mobile while the logout button stays available',
+    )
     await page.getByRole('textbox', { name: 'AI 질문 입력' }).fill('합성 카페 상담')
     await page.getByRole('textbox', { name: 'AI 질문 입력' }).press('Enter')
     await advance()
@@ -172,13 +178,22 @@ try {
     assert.equal(await pdf.count(), 0, 'late report cannot enter another account')
     await page.evaluate(() => window.qa.account(901)); await advance(); await openSaved(); await pdf.waitFor()
     // The mobile sidebar is intentionally hidden in the current product.
-    if (width > 640) {
+    if (width > 768) {
       await click('합성 카페 상담 메뉴')
       await page.getByRole('menuitem', { name: '이름 변경' }).click()
       const rename = page.getByRole('textbox', { name: '세션 이름 변경' })
+      await rename.waitFor()
+      assert.equal(await rename.evaluate(element => document.activeElement === element), true)
+      await rename.fill('저장하지 않을 이름')
+      await rename.press('Escape')
+      await rename.waitFor({ state: 'hidden' })
+      assert.equal((await history()).sessions[0].title, '합성 카페 상담')
+      await click('합성 카페 상담 메뉴')
+      await page.getByRole('menuitem', { name: '이름 변경' }).click()
       await rename.fill('합성 이름 변경'); await rename.press('Enter')
       await click('합성 이름 변경 메뉴'); await page.getByRole('menuitem', { name: '고정하기' }).click()
       assert.equal((await history()).sessions[0].isPinned, true)
+      await page.getByLabel('고정된 채팅 목록').getByRole('button', { name: '합성 이름 변경', exact: true }).waitFor()
       await click('새 상담')
       await page.getByRole('textbox', { name: 'AI 질문 입력' }).waitFor()
       await click('합성 이름 변경'); await advance(); await pdf.waitFor()
@@ -236,7 +251,20 @@ try {
     await page.getByRole('menuitem', { name: '삭제', exact: true }).click()
   }
   await openDeletion(first.title)
-  await page.getByRole('dialog', { name: '채팅을 삭제할까요?' }).getByRole('button', { name: '취소', exact: true }).click()
+  const deleteDialog = page.getByRole('dialog', { name: '채팅을 삭제할까요?', exact: true })
+  const cancelDeletion = deleteDialog.getByRole('button', { name: '취소', exact: true })
+  await cancelDeletion.waitFor()
+  assert.equal(await cancelDeletion.evaluate(element => document.activeElement === element), true)
+  await deleteDialog.getByRole('heading').click()
+  assert.equal(await deleteDialog.isVisible(), true, 'clicking inside does not dismiss the dialog')
+  await page.screenshot({ path: join(output, 'history-delete-1366.png'), animations: 'disabled' })
+  await page.mouse.click(8, 8)
+  await deleteDialog.waitFor({ state: 'hidden' })
+  assert.equal(await page.evaluate(() => window.qa.hasReport(901, 'legacy-cafe')), true)
+  assert.equal(await page.evaluate(() => window.qa.hasReport(901, 'report-second')), true)
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('pingdom-ai-consultation-history-v1:901')).sessions.length), 2)
+  await openDeletion(first.title)
+  await cancelDeletion.click()
   assert.equal(await page.evaluate(() => window.qa.hasReport(901, 'legacy-cafe')), true)
   await openDeletion(first.title)
   await page.getByRole('dialog', { name: '채팅을 삭제할까요?' }).getByRole('button', { name: '삭제', exact: true }).click()
