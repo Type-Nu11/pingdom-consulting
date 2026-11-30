@@ -10,7 +10,7 @@ const output = await mkdtemp(join(tmpdir(), 'consultation-intro-71-'))
 const fallback = '말씀해주신 가게를 준비하고 계시는군요. 정확한 분석을 위해 아래 카테고리 중 가장 가까운 업종을 선택해 주세요.'
 const server = await createServer({ configFile: false, envDir: false, cacheDir: join(output, 'cache'), plugins: [react(), {
   name: 'intro-fixture', enforce: 'pre',
-  resolveId(source) { if (/\/location\/naver(MapLoader|LocationSearch)$/.test(source)) return resolve('tests/browser/location-fixture.js') },
+  resolveId(source, importer) { if (importer?.includes('/features/location/') && /^\.\/naver(MapLoader|LocationSearch)$/.test(source)) return resolve('tests/browser/location-fixture.js') },
   configureServer(vite) {
     vite.middlewares.use(async (req, res, next) => {
       const path = req.url.split('?')[0]

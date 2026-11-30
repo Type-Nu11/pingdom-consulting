@@ -69,13 +69,14 @@ type ConversationActions = {
 }
 
 type ConsultationConversationProps = {
+  locationScope: string | null
   state: ConversationState
   actions: ConversationActions
   composer: ReactNode
   conversationMessagesRef: RefObject<HTMLDivElement | null>
 }
 
-export function ConsultationConversation({ state, actions, composer, conversationMessagesRef }: ConsultationConversationProps) {
+export function ConsultationConversation({ locationScope, state, actions, composer, conversationMessagesRef }: ConsultationConversationProps) {
   const {
     submittedPrompt,
     initialTypewriter,
@@ -305,6 +306,7 @@ export function ConsultationConversation({ state, actions, composer, conversatio
 
                 {followupTypewriter.isComplete ? (
                   <LocationSelectionPanel
+                    key={locationScope}
                     confirmedLocation={confirmedLocation}
                     onConfirm={handleLocationConfirm}
                   />
@@ -437,6 +439,7 @@ export function ConsultationConversation({ state, actions, composer, conversatio
 
                 {operatingHoursConfirmationTypewriter.isComplete ? (
                   <ConsultationSummaryPanel
+                    locationScope={locationScope}
                     categoryLabel={confirmedCategoryLabel}
                     location={confirmedLocation}
                     targetCustomer={confirmedTargetCustomer}

@@ -1,28 +1,10 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-} from 'react'
-import { loadNaverMaps } from '../../features/location/naverMapLoader'
-import {
-  reverseNaverAddress,
-  searchNaverLocations,
-} from '../../features/location/naverLocationSearch'
-import type {
-  NaverLatLng,
-  NaverMap,
-  NaverMaps,
-  NaverMarker,
-} from '../../features/location/naverMaps.types'
+import { useState } from 'react'
 import type { LocationSelection } from '../../features/location/location.types'
+import { useLocationSelection } from '../../features/location/useLocationSelection'
+import { useNaverLocationMap } from '../../features/location/useNaverLocationMap'
 import * as S from './LocationSelectionPanel.styles'
 
 const NAVER_MAP_CLIENT_ID = import.meta.env.VITE_NAVER_MAP_CLIENT_ID
-const DEFAULT_MAP_CENTER = { latitude: 37.566826, longitude: 126.9786567 }
-
-type RequestState = 'idle' | 'loading' | 'success' | 'empty' | 'error'
 
 type LocationSelectionPanelProps = {
   confirmedLocation: LocationSelection | null
@@ -48,280 +30,23 @@ function MapIcon() {
   )
 }
 
-function mapInteractionOptions(enabled: boolean) {
-  return {
-    draggable: enabled,
-    scrollWheel: enabled,
-    pinchZoom: enabled,
-    keyboardShortcuts: enabled,
-    disableDoubleClickZoom: !enabled,
-    disableDoubleTapZoom: !enabled,
-    disableTwoFingerTapZoom: !enabled,
-  }
-}
-
 export default function LocationSelectionPanel({
   confirmedLocation,
   initialLocation = null,
   onConfirm,
 }: LocationSelectionPanelProps) {
-  const startingLocation = initialLocation ?? confirmedLocation
-  const [query, setQuery] = useState(startingLocation?.displayName ?? '')
-  const [searchResults, setSearchResults] = useState<LocationSelection[]>([])
-  const [selectedLocation, setSelectedLocation] =
-    useState<LocationSelection | null>(startingLocation)
   const [isMapVisible, setIsMapVisible] = useState(false)
-  const [searchState, setSearchState] = useState<RequestState>('idle')
-  const [mapState, setMapState] = useState<RequestState>('idle')
-  const [searchError, setSearchError] = useState('')
-  const [mapError, setMapError] = useState('')
-  const mapContainerRef = useRef<HTMLDivElement>(null)
-  const mapsRef = useRef<NaverMaps | null>(null)
-  const mapRef = useRef<NaverMap | null>(null)
-  const selectedMarkerRef = useRef<NaverMarker | null>(null)
-  const selectedLocationRef = useRef<LocationSelection | null>(startingLocation)
-  const searchRequestRef = useRef<AbortController | null>(null)
-  const addressRequestRef = useRef<AbortController | null>(null)
-  const isConfirmedRef = useRef(confirmedLocation !== null)
   const isConfirmed = confirmedLocation !== null
+  const selection = useLocationSelection(NAVER_MAP_CLIENT_ID, initialLocation ?? confirmedLocation, isConfirmed)
+  const { query, selectedLocation, lookup } = selection
   const displayedLocation = confirmedLocation ?? selectedLocation
-
-  useEffect(() => {
-    isConfirmedRef.current = isConfirmed
-  }, [isConfirmed])
-
-  useEffect(() => {
-    selectedLocationRef.current = selectedLocation
-  }, [selectedLocation])
-
-  const updateSelectedLocation = useCallback(
-    (location: LocationSelection | null) => {
-      selectedLocationRef.current = location
-      setSelectedLocation(location)
-    },
-    [],
-  )
-
-  useEffect(() => () => {
-    searchRequestRef.current?.abort()
-    addressRequestRef.current?.abort()
-  }, [])
-
-  const reverseGeocode = useCallback((position: NaverLatLng) => {
-    const maps = mapsRef.current
-    if (!maps || isConfirmedRef.current) return
-    searchRequestRef.current?.abort()
-    addressRequestRef.current?.abort()
-    const request = new AbortController()
-    addressRequestRef.current = request
-    updateSelectedLocation(null)
-    setSearchResults([])
-    setSearchState('loading')
-    setSearchError('')
-    reverseNaverAddress(maps, position, request.signal).then((location) => {
-      if (request.signal.aborted || isConfirmedRef.current) return
-      addressRequestRef.current = null
-      updateSelectedLocation(location)
-      setQuery(location.displayName)
-      setSearchState('idle')
-    }).catch((error: unknown) => {
-      if (request.signal.aborted || isConfirmedRef.current) return
-      addressRequestRef.current = null
-      setSearchState('error')
-      setSearchError(error instanceof Error ? error.message : '주소를 확인하지 못했습니다.')
-    })
-  }, [updateSelectedLocation])
-
-  const ensureSelectionMarker = useCallback((position: NaverLatLng) => {
-    const maps = mapsRef.current
-    const map = mapRef.current
-
-    if (!maps || !map) {
-      return
-    }
-
-    if (selectedMarkerRef.current) {
-      selectedMarkerRef.current.setPosition(position)
-      return
-    }
-
-    const marker = new maps.Marker({
-      map,
-      position,
-      draggable: !isConfirmedRef.current,
-      title: '선택한 위치',
-    })
-    selectedMarkerRef.current = marker
-
-    maps.Event.addListener(marker, 'dragend', () => {
-      reverseGeocode(marker.getPosition())
-    })
-  }, [reverseGeocode])
-
-  const focusLocationOnMap = useCallback((location: LocationSelection) => {
-    const maps = mapsRef.current
-    const map = mapRef.current
-
-    if (!maps || !map) {
-      return
-    }
-
-    const position = new maps.LatLng(location.latitude, location.longitude)
-    ensureSelectionMarker(position)
-    map.setCenter(position)
-    map.setZoom(16)
-  }, [ensureSelectionMarker])
-
-  useEffect(() => {
-    if (!isMapVisible || !mapContainerRef.current) {
-      return
-    }
-
-    let isCancelled = false
-    let resizeObserver: ResizeObserver | undefined
-    setMapState('loading')
-    setMapError('')
-
-    loadNaverMaps(NAVER_MAP_CLIENT_ID)
-      .then((maps) => {
-        if (isCancelled || !mapContainerRef.current) {
-          return
-        }
-
-        const currentSelection = selectedLocationRef.current
-        const center = currentSelection
-          ? new maps.LatLng(
-              currentSelection.latitude,
-              currentSelection.longitude,
-            )
-          : new maps.LatLng(
-              DEFAULT_MAP_CENTER.latitude,
-              DEFAULT_MAP_CENTER.longitude,
-            )
-        const map = new maps.Map(mapContainerRef.current, {
-          center,
-          zoom: currentSelection ? 16 : 7,
-        })
-
-        mapsRef.current = maps
-        mapRef.current = map
-        map.setOptions(mapInteractionOptions(!isConfirmedRef.current))
-
-        maps.Event.addListener(map, 'click', (event) => {
-          if (!event?.coord || isConfirmedRef.current) {
-            return
-          }
-
-          ensureSelectionMarker(event.coord)
-          reverseGeocode(event.coord)
-        })
-
-        if (currentSelection) {
-          ensureSelectionMarker(center)
-        }
-
-        const container = mapContainerRef.current
-        resizeObserver = new ResizeObserver(() => {
-          map.setSize(new maps.Size(container.clientWidth, container.clientHeight))
-        })
-        resizeObserver.observe(container)
-        setMapState('success')
-      })
-      .catch((error: unknown) => {
-        if (isCancelled) {
-          return
-        }
-
-        setMapState('error')
-        setMapError(
-          error instanceof Error
-            ? error.message
-            : '지도를 불러오지 못했습니다.',
-        )
-      })
-
-    return () => {
-      isCancelled = true
-      resizeObserver?.disconnect()
-      if (addressRequestRef.current) {
-        addressRequestRef.current.abort()
-        addressRequestRef.current = null
-        setSearchState('idle')
-      }
-      if (selectedMarkerRef.current) {
-        mapsRef.current?.Event.clearInstanceListeners(selectedMarkerRef.current)
-        selectedMarkerRef.current.setMap(null)
-      }
-      if (mapRef.current) {
-        mapsRef.current?.Event.clearInstanceListeners(mapRef.current)
-        mapRef.current.destroy()
-      }
-      selectedMarkerRef.current = null
-      mapRef.current = null
-      mapsRef.current = null
-    }
-  }, [ensureSelectionMarker, isMapVisible, reverseGeocode])
-
-  useEffect(() => {
-    mapRef.current?.setOptions(mapInteractionOptions(!isConfirmed))
-    if (isConfirmed) {
-      searchRequestRef.current?.abort()
-      addressRequestRef.current?.abort()
-    }
-    selectedMarkerRef.current?.setDraggable(!isConfirmed)
-  }, [isConfirmed])
-
-  function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-
-    const trimmedQuery = query.trim()
-
-    if (!trimmedQuery || isConfirmed) {
-      return
-    }
-
-    setSearchState('loading')
-    setSearchError('')
-    setSearchResults([])
-
-    searchRequestRef.current?.abort()
-    addressRequestRef.current?.abort()
-    const request = new AbortController()
-    searchRequestRef.current = request
-    searchNaverLocations(trimmedQuery, NAVER_MAP_CLIENT_ID, request.signal)
-      .then((locations) => {
-        if (request.signal.aborted || isConfirmedRef.current) return
-        setSearchResults(locations)
-        setSearchState(locations.length ? 'success' : 'empty')
-      })
-      .catch((error: unknown) => {
-        if (request.signal.aborted || isConfirmedRef.current) return
-        setSearchState('error')
-        setSearchError(error instanceof Error ? error.message : '장소를 검색하지 못했습니다.')
-      })
-  }
-
-  function handlePlaceSelect(location: LocationSelection) {
-    if (isConfirmed) return
-    addressRequestRef.current?.abort()
-    setQuery(location.displayName)
-    updateSelectedLocation(location)
-    focusLocationOnMap(location)
-  }
-
-  function handleConfirm(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-
-    if (!selectedLocation || isConfirmed) {
-      return
-    }
-
-    isConfirmedRef.current = true
-    searchRequestRef.current?.abort()
-    addressRequestRef.current?.abort()
-    setIsMapVisible(false)
-    onConfirm(selectedLocation)
-  }
+  const { containerRef, mapStatus, focusLocation, clearMarker } = useNaverLocationMap({
+    clientId: NAVER_MAP_CLIENT_ID,
+    visible: isMapVisible,
+    locked: isConfirmed,
+    location: displayedLocation,
+    onPointSelect: selection.selectMapPoint,
+  })
 
   return (
     <S.LocationPanel data-confirmed={isConfirmed}>
@@ -331,7 +56,10 @@ export default function LocationSelectionPanel({
           <S.MapToggle
             type="button"
             aria-expanded={isMapVisible}
-            onClick={() => setIsMapVisible((isVisible) => !isVisible)}
+            onClick={() => {
+              if (isMapVisible) selection.cancelMapLookup()
+              setIsMapVisible(!isMapVisible)
+            }}
           >
             <MapIcon />
             {isMapVisible ? '지도 닫기' : '지도 보기'}
@@ -348,21 +76,15 @@ export default function LocationSelectionPanel({
         </S.LocationHelp>
 
         <S.LocationSearchArea>
-          <S.LocationSearchForm onSubmit={handleSearchSubmit} role="search">
+          <S.LocationSearchForm onSubmit={event => {
+            event.preventDefault()
+            void selection.search()
+          }} role="search">
             <S.LocationSearchInput
               value={confirmedLocation?.displayName ?? query}
-              onChange={(event) => {
-                searchRequestRef.current?.abort()
-                addressRequestRef.current?.abort()
-                setQuery(event.currentTarget.value)
-                updateSelectedLocation(null)
-                if (selectedMarkerRef.current) {
-                  mapsRef.current?.Event.clearInstanceListeners(selectedMarkerRef.current)
-                  selectedMarkerRef.current.setMap(null)
-                }
-                selectedMarkerRef.current = null
-                setSearchState('idle')
-                setSearchResults([])
+              onChange={event => {
+                selection.changeQuery(event.currentTarget.value)
+                clearMarker()
               }}
               placeholder="예: 성수동 카페거리, 서울숲, 수원역"
               aria-label="희망 장소 검색"
@@ -372,27 +94,27 @@ export default function LocationSelectionPanel({
             <S.LocationSearchButton
               type="submit"
               aria-label="장소 검색"
-              disabled={!query.trim() || isConfirmed || searchState === 'loading'}
+              disabled={!query.trim() || isConfirmed || lookup.status === 'loading'}
             >
               <SearchIcon />
             </S.LocationSearchButton>
           </S.LocationSearchForm>
 
-          {searchState === 'loading' ? (
+          {lookup.status === 'loading' ? (
             <S.SearchMessage role="status">장소와 주소를 확인하고 있어요.</S.SearchMessage>
           ) : null}
-          {searchState === 'empty' ? (
+          {lookup.status === 'empty' ? (
             <S.SearchMessage role="status">
               검색 결과가 없습니다. 다른 장소명이나 주소를 입력해 주세요.
             </S.SearchMessage>
           ) : null}
-          {searchState === 'error' ? (
-            <S.SearchError role="alert">{searchError}</S.SearchError>
+          {lookup.status === 'error' ? (
+            <S.SearchError role="alert">{lookup.message}</S.SearchError>
           ) : null}
 
-          {searchResults.length > 0 ? (
+          {lookup.status === 'success' ? (
             <S.LocationResults aria-label="장소 검색 결과">
-              {searchResults.map((place) => {
+              {lookup.results.map((place) => {
                 const isSelected = displayedLocation?.id === place.id
 
                 return (
@@ -401,7 +123,9 @@ export default function LocationSelectionPanel({
                     type="button"
                     data-selected={isSelected}
                     aria-pressed={isSelected}
-                    onClick={() => handlePlaceSelect(place)}
+                    onClick={() => {
+                      if (selection.selectCandidate(place)) focusLocation(place)
+                    }}
                     disabled={isConfirmed}
                   >
                     <S.ResultMain>
@@ -419,17 +143,17 @@ export default function LocationSelectionPanel({
 
         {isMapVisible ? (
           <S.MapView data-disabled={isConfirmed}>
-            <S.MapViewport ref={mapContainerRef} aria-label="네이버 대한민국 지도" />
-            {mapState === 'loading' ? (
+            <S.MapViewport ref={containerRef} aria-label="네이버 대한민국 지도" />
+            {mapStatus.status === 'loading' ? (
               <S.MapOverlay role="status">지도를 불러오고 있어요.</S.MapOverlay>
             ) : null}
-            {mapState === 'error' ? (
+            {mapStatus.status === 'error' ? (
               <S.MapOverlay role="alert">
                 <strong>지도를 표시하지 못했습니다.</strong>
-                <span>{mapError}</span>
+                <span>{mapStatus.message}</span>
               </S.MapOverlay>
             ) : null}
-            {mapState === 'success' && !isConfirmed ? (
+            {mapStatus.status === 'success' && !isConfirmed ? (
               <S.MapGuide>지도를 클릭하거나 마커를 이동해 세부 위치를 지정하세요.</S.MapGuide>
             ) : null}
           </S.MapView>
@@ -449,7 +173,14 @@ export default function LocationSelectionPanel({
           </S.SelectedLocation>
         ) : null}
 
-        <S.LocationConfirmForm onSubmit={handleConfirm}>
+        <S.LocationConfirmForm onSubmit={event => {
+          event.preventDefault()
+          const next = selection.confirmSelection()
+          if (next) {
+            setIsMapVisible(false)
+            onConfirm(next)
+          }
+        }}>
           <S.LocationConfirmButton
             type="submit"
             disabled={!selectedLocation || isConfirmed}

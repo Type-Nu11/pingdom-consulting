@@ -30,7 +30,7 @@ async function assertLayout(page, stage) {
 }
 const server = await createServer({ configFile: false, envDir: false, plugins: [react(), {
   name: 'synthetic-consultation', enforce: 'pre',
-  resolveId(source) { if (/\/location\/naver(MapLoader|LocationSearch)$/.test(source)) return resolve('tests/browser/location-fixture.js') },
+  resolveId(source, importer) { if (importer?.includes('/features/location/') && /^\.\/naver(MapLoader|LocationSearch)$/.test(source)) return resolve('tests/browser/location-fixture.js') },
   configureServer(vite) { vite.middlewares.use(async (req, res, next) => {
     if (!['/', '/login'].includes(req.url.split('?')[0])) return next()
     res.setHeader('Content-Type', 'text/html')

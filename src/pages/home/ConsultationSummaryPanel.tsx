@@ -10,6 +10,7 @@ import * as S from './ConsultationSummaryPanel.styles'
 const ADDITIONAL_DETAILS_MAX_LENGTH = 500
 
 type ConsultationSummaryPanelProps = {
+  locationScope: string | null
   categoryLabel: string
   location: LocationSelection
   targetCustomer: TargetCustomerSelection
@@ -29,6 +30,7 @@ type ConsultationSummaryPanelProps = {
 }
 
 export default function ConsultationSummaryPanel({
+  locationScope,
   categoryLabel,
   location,
   targetCustomer,
@@ -253,6 +255,7 @@ export default function ConsultationSummaryPanel({
           {editingField === 'location' ? (
             <S.InlineLocationEditor aria-label="희망 장소 수정">
               <LocationSelectionPanel
+                key={locationScope}
                 confirmedLocation={null}
                 initialLocation={location}
                 onConfirm={(nextLocation) => {

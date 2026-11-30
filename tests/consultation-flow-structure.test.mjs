@@ -181,6 +181,7 @@ function expandLayout(statement) {
   assert.equal(conversation.tagName.getText(), 'ConsultationConversation')
   assert.equal(start.tagName.getText(), 'ConsultationStart')
   const conversationProps = jsxProps(conversation)
+  assert.equal(conversationProps.locationScope.getText(), 'activeSessionId')
   const aliases = { accountEmail: 'user.email', hasAnalysisReport: 'locationAnalysisReport !== null' }
   for (const group of ['state', 'actions']) {
     const bindings = declarations(view('ConsultationConversation').body)
@@ -195,6 +196,8 @@ function expandLayout(statement) {
     assert.equal(startProps[prop].getText(), prop)
   }
   const messages = reindent(viewReturn('ConsultationConversation').getText(), 8)
+    .replace(/^\s*key=\{locationScope\}\n/m, '')
+    .replace(/^\s*locationScope=\{locationScope\}\n/m, '')
     .replace('{accountEmail}', '{user.email}')
     .replace(': hasAnalysisReport ?', ': locationAnalysisReport ?')
     .replace('{composer}', () => `{${reindent(conversationProps.composer.getText(), 6)}}`)
