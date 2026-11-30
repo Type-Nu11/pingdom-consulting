@@ -76,10 +76,47 @@ try {
       width > 768,
       'the sidebar remains hidden on mobile while the logout button stays available',
     )
-    await page.getByRole('textbox', { name: 'AI 질문 입력' }).fill('합성 카페 상담')
-    await page.getByRole('textbox', { name: 'AI 질문 입력' }).press('Enter')
+    const prompt = page.getByRole('textbox', { name: 'AI 질문 입력' })
+    const send = page.getByRole('button', { name: '질문 보내기', exact: true })
+    const attach = page.getByRole('button', { name: '추가 기능', exact: true })
+    await prompt.waitFor()
+    const promptHeight = () => prompt.evaluate(element => {
+      for (const animation of element.getAnimations()) animation.finish()
+      return element.getBoundingClientRect().height
+    })
+    const initialHeight = await promptHeight()
+    assert.equal(await send.isDisabled(), true)
+    await attach.click()
+    const menu = page.getByRole('menu', { name: '추가할 항목 선택', exact: true })
+    await menu.waitFor()
+    await menu.getByRole('menuitem', { name: /파일 첨부/ }).click()
+    await menu.waitFor({ state: 'hidden' })
+    await attach.click()
+    await prompt.focus()
+    await menu.waitFor({ state: 'hidden' })
+
+    const recommendation = '수원역 근처에 브런치 카페를 열고 싶어요.'
+    await click(recommendation)
+    await page.clock.runFor(500)
+    assert.equal(await prompt.inputValue(), recommendation)
+    assert.equal(await prompt.evaluate(element => element === document.activeElement), true)
+    await prompt.press('Shift+Enter')
+    assert.ok((await prompt.inputValue()).includes('\n'), 'Shift+Enter inserts a line break')
+    assert.equal(await page.evaluate(() => window.qa.requests.length), 0)
+    await prompt.fill(Array(12).fill('합성 줄바꿈 질문').join('\n'))
+    await page.clock.runFor(500)
+    const tall = await promptHeight()
+    assert.ok(tall > initialHeight && tall <= 141, 'textarea expands but stops at 140px')
+    assert.equal(await prompt.evaluate(element => element.style.overflowY), 'auto')
+    await prompt.fill('합성 카페 상담')
+    await page.clock.runFor(500)
+    assert.ok((await promptHeight()) < tall, 'removing lines shrinks the textarea')
+    await prompt.press('Enter')
+    await prompt.waitFor({ state: 'hidden' })
+    assert.equal(await send.count(), 0, 'handoff has no second submit control')
     await advance()
     await page.getByRole('button', { name: '선택하기', exact: true }).waitFor()
+    assert.equal(await prompt.isDisabled(), true)
     await assertLayout(page, 'category')
     await click('카페')
     await click('선택하기')
@@ -89,6 +126,16 @@ try {
     await page.getByRole('textbox', { name: '희망 장소 검색' }).fill('합성 장소')
     await click('장소 검색')
     await page.getByRole('button').filter({ hasText: '합성 장소' }).click()
+    await click('지도 보기')
+    const map = page.getByLabel('네이버 대한민국 지도')
+    const adjustMap = (type, detail) => map.evaluate((element, { type, detail }) => {
+      element.dispatchEvent(new CustomEvent(`synthetic-map-${type}`, { detail }))
+    }, { type, detail })
+    await page.getByText('지도를 클릭하거나 마커를 이동해 세부 위치를 지정하세요.').waitFor()
+    await adjustMap('click', [37.6, 127.1])
+    await page.getByText(/위도 37\.600000/).waitFor()
+    await adjustMap('dragend', [37.7, 127.2])
+    await page.getByText(/위도 37\.700000/).waitFor()
     await click('이 장소로 선택')
     await advance()
     await page.getByRole('button', { name: '이 고객층으로 선택', exact: true }).waitFor()
@@ -123,10 +170,29 @@ try {
     const edited = (await history()).sessions[0]
     assert.equal(edited.confirmedCategory, 'RESTAURANT')
     assert.equal(edited.confirmedLocation.displayName, '합성 장소')
+    assert.equal(edited.confirmedLocation.latitude, 37.7)
+    assert.equal(edited.confirmedLocation.source, 'map')
     assert.deepEqual(edited.confirmedTargetCustomer.ageGroups, ['20대'])
     assert.equal(edited.confirmedOperatingHours.startTime, '09:00')
     await assertLayout(page, 'summary')
     await page.screenshot({ path: join(output, `summary-${width}.png`) })
+    const openReport = page.getByRole('button', { name: '이 정보로 분석 요청', exact: true })
+    await openReport.click()
+    const consentDialog = page.getByRole('dialog', { name: '보고서 보관 확인', exact: true })
+    const email = consentDialog.getByRole('textbox', { name: '이메일', exact: true })
+    await email.waitFor()
+    assert.equal(await email.evaluate(element => element === document.activeElement), true)
+    assert.equal(await page.locator('#root').evaluate(element => element.inert), true)
+    await page.keyboard.press('Shift+Tab')
+    const cancelReport = consentDialog.getByRole('button', { name: '취소', exact: true })
+    assert.equal(await cancelReport.evaluate(element => element === document.activeElement), true, 'disabled submit is skipped')
+    await page.keyboard.press('Tab')
+    assert.equal(await email.evaluate(element => element === document.activeElement), true)
+    await page.keyboard.press('Escape')
+    await consentDialog.waitFor({ state: 'hidden' })
+    assert.equal(await openReport.evaluate(element => element === document.activeElement), true)
+    assert.equal(await page.locator('#root').evaluate(element => element.inert), false)
+    assert.equal(await page.evaluate(() => window.qa.requests.filter(item => item.url === '/analysis/reports/location').length), 0)
     const requestReport = async (consentWasRetained = false) => {
       const previous = await page.evaluate(() => window.qa.requests.filter(item => item.url === '/analysis/reports/location').length)
       await click('이 정보로 분석 요청')
@@ -159,6 +225,7 @@ try {
     await page.reload(); await advance()
     assert.equal(await pdf.count(), 0, 'reload restores the list, not the active conversation')
     await openSaved(); await pdf.waitFor()
+    assert.equal(await page.getByText(/위도 37\.700000/).count(), 1, 'restores the adjusted map point')
     assert.equal(await page.evaluate(() => window.qa.requests.length), 0, 'PDF restoration must not request a paid analysis')
     assert.equal((await history()).sessions.length, 1)
     await page.evaluate(() => {
@@ -316,7 +383,7 @@ try {
   assert.deepEqual(deletionErrors, [])
   console.log('PASS actual page: legacy selection, keyboard dialog, focus return, and nonactive/active PDF deletion')
   await deletionContext.close()
-  for (const mode of ['corrupt', 'blocked']) {
+  for (const mode of ['corrupt', 'blocked', 'write-denied']) {
     const context = await browser.newContext()
     const testPage = await context.newPage()
     const errors = []
@@ -324,16 +391,26 @@ try {
     await testPage.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort())
     await testPage.addInitScript(mode => {
       if (mode === 'corrupt') localStorage.setItem('pingdom-ai-consultation-history-v1:901', '{broken')
-      else {
+      else if (mode === 'blocked') {
         const get = Storage.prototype.getItem, set = Storage.prototype.setItem
         Storage.prototype.getItem = function (...args) { if (this === localStorage) throw new Error('Synthetic storage denial'); return get.apply(this, args) }
         Storage.prototype.setItem = function (...args) { if (this === localStorage) throw new Error('Synthetic storage denial'); return set.apply(this, args) }
+      } else {
+        const set = Storage.prototype.setItem
+        Storage.prototype.setItem = function (key, value) {
+          if (this === localStorage && key.startsWith('pingdom-ai-consultation-history-v1:')) throw new Error('Synthetic quota')
+          return set.call(this, key, value)
+        }
       }
     }, mode)
     await testPage.goto(base)
     await testPage.getByRole('textbox', { name: 'AI 질문 입력' }).waitFor()
+    await testPage.getByText(mode === 'write-denied' ? /브라우저에 저장하지 못했습니다/ : /저장된 상담 일부를 불러오지 못했습니다/).waitFor()
+    if (mode === 'corrupt') {
+      assert.equal(await testPage.evaluate(() => localStorage.getItem('pingdom-ai-consultation-history-v1:901')), '{broken')
+    }
     assert.deepEqual(errors, [])
-    console.log(`PASS storage ${mode}: initial screen remains usable`)
+    console.log(`PASS storage ${mode}: initial screen remains usable and explains the failure`)
     await context.close()
   }
 } catch (error) {
