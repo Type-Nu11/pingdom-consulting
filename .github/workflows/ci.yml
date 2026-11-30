@@ -41,6 +41,7 @@ jobs:
         run: |
           npm run test:animation
           npm run test:browser
+          npm run test:location-browser
           npm run test:intro
           npm run test:flow
           npm run test:history

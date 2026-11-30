@@ -514,6 +514,7 @@ function AiHomePage({ user }: { user: AuthSession['user'] }) {
     >
       {submittedPrompt ? (
         <ConsultationConversation
+          locationScope={activeSessionId}
           state={{
             submittedPrompt,
             initialTypewriter,
