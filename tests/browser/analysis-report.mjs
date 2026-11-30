@@ -102,6 +102,25 @@ try {
   assert.deepEqual(await action('storedContent', 902, 'http'), {
     filename: 'http.pdf', type: 'application/pdf', content: '%PDF-1.4 synthetic HTTP PDF',
   })
+  const previousVersionDownload = await action('readLegacyDownload', 902, 'http')
+  if (browserType === chromium || persistent) {
+    assert.deepEqual(previousVersionDownload, { filename: 'http.pdf', content: '%PDF-1.4 synthetic HTTP PDF' })
+  } else if (previousVersionDownload) {
+    assert.equal(previousVersionDownload.content, '%PDF-1.4 synthetic HTTP PDF')
+  }
+  await page.evaluate(() => { window.reportQa.rejectNextBlob = true })
+  await action('saveHttpPdf', 902, 'http')
+  assert.equal(await action('readLegacyDownload', 902, 'http'), null, 'the previous build must not see fallback bytes at the Blob key')
+  assert.equal((await action('storedContent', 902, 'http')).content, '%PDF-1.4 synthetic HTTP PDF')
+  if (browserType === chromium || persistent) {
+    await action('seedLegacy', 902, 'http', 'after-rollback.pdf')
+    assert.equal((await action('storedContent', 902, 'http')).filename, 'after-rollback.pdf', 'prefer a more recent Blob written by the previous build')
+  }
+  await action('switchAccount', 902)
+  await page.waitForFunction(() => window.reportQa.state.userId === 902)
+  await action('delete', 'http')
+  await page.waitForFunction(async () => !(await window.reportQa.actions.stored(902, 'http')))
+  assert.equal(await action('readLegacyDownload', 902, 'http'), null)
   await action('deleteDuringSave', 901, 'pending-write')
   assert.equal(await action('stored', 901, 'pending-write'), null)
   if (browserType === chromium || persistent) {
@@ -110,11 +129,14 @@ try {
       filename: 'legacy.pdf', type: 'application/pdf', content: '%PDF legacy',
     })
   }
-  console.log('PASS HTTP PDF bytes survive reload, legacy Blob compatibility where supported, and deletion waits for a pending write')
+  console.log('PASS HTTP PDF survives reload; rollback reads Blob or sees no record; deletion clears both formats and waits for a pending write')
 
   await load()
   await action('select', 'abort-write')
-  await page.evaluate(() => { window.reportQa.abortNextWrite = true })
+  await page.evaluate(() => {
+    window.reportQa.rejectNextBlob = true
+    window.reportQa.abortNextWrite = true
+  })
   await action('submit'); await requests(1)
   await complete(0, 'resolve', 'aborted-write.pdf')
   await page.waitForFunction(() => window.reportQa.state.storageIssue === 'save')

@@ -4,12 +4,17 @@ const DATABASE_NAME = 'pingdom-consulting'
 const DATABASE_VERSION = 1
 const REPORT_STORE_NAME = 'location-analysis-reports'
 
-type StoredReport = { pdfBytes: ArrayBuffer; filename: string }
+type StoredPdfBytes = { pdfBytes: ArrayBuffer; filename: string }
 
 const pendingWrites = new Map<string, Promise<void>>()
 
 function reportKey(userId: number, sessionId: string) {
   return `${userId}:${sessionId}`
+}
+
+function byteReportKey(key: string) {
+  // Older versions only look up the Blob key. Never put bytes at that key.
+  return `bytes:${key}`
 }
 
 function openReportDatabase(): Promise<IDBDatabase> {
@@ -35,26 +40,29 @@ export async function readLocationAnalysisReport(
   const database = await openReportDatabase()
 
   try {
-    const record = await new Promise<StoredReport | LocationAnalysisReport | undefined>((resolve, reject) => {
-      const request = database
-        .transaction(REPORT_STORE_NAME)
-        .objectStore(REPORT_STORE_NAME)
-        .get(key)
-
-      request.onsuccess = () => resolve(request.result)
-      request.onerror = () => reject(request.error)
-    })
-    if (record === undefined) return null
-    if (record && typeof record.filename === 'string') {
-      if ('pdfBytes' in record && record.pdfBytes instanceof ArrayBuffer) {
-        return { pdf: new Blob([record.pdfBytes], { type: 'application/pdf' }), filename: record.filename }
-      }
-      if ('pdf' in record && record.pdf instanceof Blob) return record
+    const store = database.transaction(REPORT_STORE_NAME).objectStore(REPORT_STORE_NAME)
+    // Read as one snapshot; prefer a Blob if an older build saved this session.
+    const [report, bytes] = await Promise.all([
+      readRecord<LocationAnalysisReport>(store, key),
+      readRecord<StoredPdfBytes>(store, byteReportKey(key)),
+    ])
+    if (report?.pdf instanceof Blob && typeof report.filename === 'string') return report
+    if (bytes?.pdfBytes instanceof ArrayBuffer && typeof bytes.filename === 'string') {
+      return { pdf: new Blob([bytes.pdfBytes], { type: 'application/pdf' }), filename: bytes.filename }
     }
+    if (report === undefined && bytes === undefined) return null
     throw new Error('저장된 PDF 형식을 확인할 수 없습니다.')
   } finally {
     database.close()
   }
+}
+
+function readRecord<T>(store: IDBObjectStore, key: string): Promise<T | undefined> {
+  return new Promise((resolve, reject) => {
+    const request = store.get(key)
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
 }
 
 function queueReportWrite(key: string, write: () => Promise<void>) {
@@ -74,7 +82,12 @@ async function writeReport(change: (store: IDBObjectStore) => void) {
       const transaction = database.transaction(REPORT_STORE_NAME, 'readwrite')
       transaction.oncomplete = () => resolve()
       transaction.onabort = () => reject(transaction.error ?? new DOMException('PDF 저장소 작업이 취소되었습니다.', 'AbortError'))
-      change(transaction.objectStore(REPORT_STORE_NAME))
+      try {
+        change(transaction.objectStore(REPORT_STORE_NAME))
+      } catch (error) {
+        transaction.abort()
+        reject(error)
+      }
     })
   } finally {
     database.close()
@@ -88,12 +101,29 @@ export function saveLocationAnalysisReport(
 ) {
   const key = reportKey(userId, sessionId)
   return queueReportWrite(key, async () => {
-    const record: StoredReport = { pdfBytes: await report.pdf.arrayBuffer(), filename: report.filename }
-    await writeReport(store => store.put(record, key))
+    const fallbackKey = byteReportKey(key)
+    try {
+      await writeReport(store => {
+        store.put(report, key)
+        store.delete(fallbackKey)
+      })
+      return
+    } catch (error) {
+      // WebKit's non-persistent storage can reject Blob writes with UnknownError.
+      if (!(error instanceof DOMException) || !['UnknownError', 'DataCloneError'].includes(error.name)) throw error
+    }
+    const record: StoredPdfBytes = { pdfBytes: await report.pdf.arrayBuffer(), filename: report.filename }
+    await writeReport(store => {
+      store.put(record, fallbackKey)
+      store.delete(key)
+    })
   })
 }
 
 export function deleteLocationAnalysisReport(userId: number, sessionId: string) {
   const key = reportKey(userId, sessionId)
-  return queueReportWrite(key, () => writeReport(store => store.delete(key)))
+  return queueReportWrite(key, () => writeReport(store => {
+    store.delete(key)
+    store.delete(byteReportKey(key))
+  }))
 }

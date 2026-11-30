@@ -16,7 +16,7 @@ const nativeGet = IDBObjectStore.prototype.get
 IDBObjectStore.prototype.get = function (...args) {
   const request = nativeGet.apply(this, args)
   request.addEventListener('success', event => {
-    if (!qa.deferReads || !request.onsuccess) return
+    if (!qa.deferReads || !request.onsuccess || String(args[0]).startsWith('bytes:')) return
     const handler = request.onsuccess
     request.onsuccess = null
     qa.reads.push(() => handler.call(request, event))
@@ -25,6 +25,10 @@ IDBObjectStore.prototype.get = function (...args) {
 }
 const nativePut = IDBObjectStore.prototype.put
 IDBObjectStore.prototype.put = function (...args) {
+  if (qa.rejectNextBlob && args[0]?.pdf instanceof Blob) {
+    qa.rejectNextBlob = false
+    throw new DOMException('Synthetic Blob storage failure', 'DataCloneError')
+  }
   const request = nativePut.apply(this, args)
   if (qa.abortNextWrite) {
     qa.abortNextWrite = false
@@ -34,23 +38,42 @@ IDBObjectStore.prototype.put = function (...args) {
   return request
 }
 
-async function seedLegacyReport(userId, sessionId, filename) {
+async function withReportStore(mode, action) {
   const db = await new Promise((resolve, reject) => {
     const request = indexedDB.open('pingdom-consulting', 1)
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
   })
   try {
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction('location-analysis-reports', 'readwrite')
-      tx.oncomplete = resolve
-      tx.onabort = () => reject(tx.error)
-      tx.objectStore('location-analysis-reports').put({
-        pdf: new Blob(['%PDF legacy'], { type: 'application/pdf' }), filename,
-      }, `${userId}:${sessionId}`)
-    })
+    return await action(db.transaction('location-analysis-reports', mode))
   } finally {
     db.close()
+  }
+}
+
+function seedLegacyReport(userId, sessionId, filename) {
+  return withReportStore('readwrite', tx => new Promise((resolve, reject) => {
+    tx.oncomplete = resolve
+    tx.onabort = () => reject(tx.error)
+    tx.objectStore('location-analysis-reports').put({
+      pdf: new Blob(['%PDF legacy'], { type: 'application/pdf' }), filename,
+    }, `${userId}:${sessionId}`)
+  }))
+}
+
+async function readLegacyDownload(userId, sessionId) {
+  // Reproduce the previous version's key lookup and object URL creation.
+  const record = await withReportStore('readonly', tx => new Promise((resolve, reject) => {
+    const request = tx.objectStore('location-analysis-reports').get(`${userId}:${sessionId}`)
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  }))
+  if (!record) return null
+  const url = URL.createObjectURL(record.pdf)
+  try {
+    return { filename: record.filename, content: await record.pdf.text() }
+  } finally {
+    URL.revokeObjectURL(url)
   }
 }
 
@@ -115,14 +138,18 @@ function Session({ userId, switchAccount, unmount }) {
       download: report.downloadAnalysisReport, delete: report.deleteReport,
       seed(id, sessionId, filename) { return saveLocationAnalysisReport(id, sessionId, { pdf: new Blob(['%PDF synthetic']), filename }) },
       seedLegacy: seedLegacyReport,
+      readLegacyDownload,
       async saveHttpPdf(id, sessionId) { await saveLocationAnalysisReport(id, sessionId, { pdf: await fetchPdf(), filename: 'http.pdf' }) },
       async deleteDuringSave(id, sessionId) {
         const pdf = new Blob(['%PDF synthetic'])
-        let release
+        let release, beginConversion
         const wait = new Promise(resolve => { release = resolve })
+        const conversionStarted = new Promise(resolve => { beginConversion = resolve })
         const convert = pdf.arrayBuffer.bind(pdf)
-        pdf.arrayBuffer = async () => { await wait; return convert() }
+        pdf.arrayBuffer = async () => { beginConversion(); await wait; return convert() }
+        qa.rejectNextBlob = true
         const save = saveLocationAnalysisReport(id, sessionId, { pdf, filename: 'pending.pdf' })
+        await conversionStarted
         const deleteSaved = deleteLocationAnalysisReport(id, sessionId)
         release()
         await Promise.all([save, deleteSaved])
