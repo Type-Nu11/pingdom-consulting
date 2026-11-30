@@ -141,12 +141,13 @@ for (const [name, expected] of Object.entries(baseline.functions)) test(`${name}
       .replace('requestSessionDeletion(session.id, openMenuTriggerRef.current)', 'requestSessionDeletion(session.id)'),
     ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX).statements[0].body
     : name === 'renderComposer'
-      ? ts.createSourceFile('original-composer.tsx', `function composer() ${reindent(view('ConsultationComposer').body.getText(), 2)}`,
+      ? ts.createSourceFile('original-composer.tsx', `function composer() ${originalComposerBody()}`,
         ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX).statements[0].body
       : declaration.body
   if (name === 'renderComposer') {
     const props = jsxProps(declaration.body.statements.find(ts.isReturnStatement).expression.expression)
-    assert.deepEqual(Object.entries(props).map(([key, value]) => [key, value.getText()]),
+    assert.match(props.reportStatus.getText(), /locationAnalysisReport \? 'ready'[\s\S]+isSubmittingAnalysisReport \? 'pending'[\s\S]+analysisReportSubmissionError \? 'failed'/)
+    assert.deepEqual(Object.entries(props).map(([key, value]) => [key, key === 'reportStatus' ? key : value.getText()]),
       view('ConsultationComposer').parameters[0].name.elements.map(binding => [binding.name.text, binding.name.text]))
   }
   assert.equal(hash(expand(body)), expected)
@@ -159,6 +160,19 @@ function reindent(text, amount) {
     if (!index || !line) return line
     return amount >= 0 ? ' '.repeat(amount) + line : line.slice(-amount)
   }).join('\n')
+}
+
+function originalComposerBody() {
+  // Compare the unchanged composer structure independently of the new report copy.
+  return reindent(view('ConsultationComposer').body.getText(), 2)
+    .replace(/    const reportCopy = reportStatus \? REPORT_COPY\[reportStatus\] : null\n/, '')
+    .replace('reportCopy?.placeholder ?? lockedPlaceholder', 'lockedPlaceholder')
+    .replace('{reportCopy?.hint ?? (!categorySequence.isComplete', '{!categorySequence.isComplete')
+    .replace("                    : '입력한 정보를 확인하면 상권 분석을 준비합니다.')}", [
+      '                    : !isSummaryConfirmed',
+      "                      ? '입력한 정보를 확인하면 상권 분석을 준비합니다.'",
+      "                      : '확인한 조건으로 상권 분석을 준비하고 있습니다.'}",
+    ].join('\n'))
 }
 
 function expandLayout(statement) {
@@ -199,7 +213,10 @@ function expandLayout(statement) {
     .replace(/^\s*key=\{locationScope\}\n/gm, '')
     .replace('{accountEmail}', '{user.email}')
     .replace(': hasAnalysisReport ?', ': locationAnalysisReport ?')
-    .replace('{composer}', () => `{${reindent(conversationProps.composer.getText(), 6)}}`)
+    .replace('{composer}', () => `{${reindent(conversationProps.composer.getText(), 6).replace(
+      ": '입력한 정보를 확인해 주세요',",
+      ": !isSummaryConfirmed ? '입력한 정보를 확인해 주세요' : '상권 분석을 준비하고 있어요',",
+    )}}`)
   const startScreen = reindent(viewReturn('ConsultationStart').getText(), 8)
     .replace('{composer}', () => `{${reindent(startProps.composer.getText(), 4)}}`)
   const children = reindent(content.getText(), 4)

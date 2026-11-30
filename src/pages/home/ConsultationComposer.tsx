@@ -34,6 +34,13 @@ function ImageIcon() {
   )
 }
 
+const REPORT_COPY = {
+  pending: { placeholder: '상권을 분석하고 있어요', hint: '확인한 조건으로 상권을 분석하고 있습니다.' },
+  ready: { placeholder: '상권 분석이 완료됐어요', hint: 'PDF 보고서를 다운로드해 주세요.' },
+  failed: { placeholder: '분석 요청에 실패했어요', hint: '상담 정보 확인에서 다시 요청해 주세요.' },
+  submitted: { placeholder: '분석 요청을 완료했어요', hint: '저장된 PDF가 있으면 다운로드할 수 있습니다.' },
+} as const
+
 type ConsultationComposerProps = {
   isLocked: boolean
   lockedPlaceholder: string | undefined
@@ -48,7 +55,7 @@ type ConsultationComposerProps = {
   confirmedLocation: LocationSelection | null
   confirmedTargetCustomer: TargetCustomerSelection | null
   confirmedOperatingHours: OperatingHours | null
-  isSummaryConfirmed: boolean
+  reportStatus: keyof typeof REPORT_COPY | null
   handlePromptSubmit: (event: FormEvent<HTMLFormElement>) => void
   handlePromptChange: (event: ChangeEvent<HTMLTextAreaElement>) => void
   handleKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void
@@ -69,12 +76,13 @@ export function ConsultationComposer({
   confirmedLocation,
   confirmedTargetCustomer,
   confirmedOperatingHours,
-  isSummaryConfirmed,
+  reportStatus,
   handlePromptSubmit,
   handlePromptChange,
   handleKeyDown,
   setIsAttachmentMenuOpen,
 }: ConsultationComposerProps) {
+  const reportCopy = reportStatus ? REPORT_COPY[reportStatus] : null
   if (isTransitioning && pendingPrompt) {
     return (
       <S.ComposerArea data-transitioning="true">
@@ -150,7 +158,7 @@ export function ConsultationComposer({
           onKeyDown={handleKeyDown}
           placeholder={
             isLocked
-              ? lockedPlaceholder ?? '먼저 가게 카테고리를 선택해 주세요'
+              ? reportCopy?.placeholder ?? lockedPlaceholder ?? '먼저 가게 카테고리를 선택해 주세요'
               : '궁금한 상권이나 입지를 물어보세요'
           }
           maxLength={CONSULTATION_PROMPT_MAX_LENGTH}
@@ -166,7 +174,7 @@ export function ConsultationComposer({
       </S.Form>
       {isLocked ? (
         <S.ComposerHint>
-          {!categorySequence.isComplete
+          {reportCopy?.hint ?? (!categorySequence.isComplete
             ? 'AI가 답변과 선택지를 작성하고 있습니다.'
             : !confirmedCategory
               ? '카테고리를 선택하면 다음 상담 단계로 이어집니다.'
@@ -176,9 +184,7 @@ export function ConsultationComposer({
                   ? '주요 고객층을 선택하면 입력 정보를 확인할 수 있습니다.'
                   : !confirmedOperatingHours
                     ? '주요 운영 시간을 선택하면 입력 정보를 확인할 수 있습니다.'
-                    : !isSummaryConfirmed
-                      ? '입력한 정보를 확인하면 상권 분석을 준비합니다.'
-                      : '확인한 조건으로 상권 분석을 준비하고 있습니다.'}
+                    : '입력한 정보를 확인하면 상권 분석을 준비합니다.')}
         </S.ComposerHint>
       ) : null}
     </S.ComposerArea>
