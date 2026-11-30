@@ -9,45 +9,6 @@ export const TargetCustomerPanel = styled.section`
   box-shadow: 0 12px 34px #0000000a;
 `
 
-export const TargetCustomerPanelHeader = styled.header`
-  min-height: 68px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 14px 22px;
-  border-bottom: 1px solid ${appColors.borderSoft};
-`
-
-export const TargetCustomerPanelTitle = styled.h2`
-  margin: 0;
-  color: ${appColors.strongText};
-  font-size: 15px;
-  font-weight: 600;
-`
-
-export const StepBadge = styled.span`
-  min-width: 46px;
-  min-height: 26px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 5px 9px;
-  border-radius: 999px;
-  background: ${appColors.surfaceLow};
-  color: ${appColors.muted};
-  font-size: 12px;
-  font-weight: 500;
-`
-
-export const TargetCustomerForm = styled.form`
-  padding: 24px;
-
-  @media (max-width: 520px) {
-    padding: 20px 16px;
-  }
-`
-
 export const TargetCustomerQuestion = styled.p`
   margin: 0;
   color: ${appColors.strongText};
@@ -153,40 +114,5 @@ export const OptionButton = styled.button`
 
   &:disabled:not([data-selected='true']) {
     opacity: 0.55;
-  }
-`
-
-export const TargetCustomerConfirmButton = styled.button`
-  width: 100%;
-  min-height: 52px;
-  margin-top: 22px;
-  padding: 0 18px;
-  border: 0;
-  border-radius: 14px;
-  background: ${appColors.primary};
-  color: ${appColors.primaryText};
-  font-size: 14px;
-  font-weight: 600;
-  transition:
-    background 150ms ease,
-    transform 150ms ease;
-
-  &:hover:not(:disabled) {
-    background: ${appColors.primaryHover};
-  }
-
-  &:active:not(:disabled) {
-    transform: scale(0.995);
-  }
-
-  &:disabled {
-    background: #eeeeef;
-    color: #b7b7bd;
-    cursor: default;
-  }
-
-  &:focus-visible {
-    outline: 2px solid ${appColors.primarySoft};
-    outline-offset: 2px;
   }
 `

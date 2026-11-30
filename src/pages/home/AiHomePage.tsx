@@ -11,19 +11,10 @@ import {
 import { useNavigate } from 'react-router-dom'
 import { logout } from '../../features/auth/authApi'
 import type { AuthSession } from '../../features/auth/authSession'
-import { CONSULTATION_PROMPT_MAX_LENGTH } from '../../features/consultation/consultationAiApi'
 import { useAnalysisReport } from '../../features/analysis/hooks/useAnalysisReport'
 import type { LocationSelection } from '../../features/location/location.types'
-import ConsultationSummaryPanel from './ConsultationSummaryPanel'
-import LocationSelectionPanel from './LocationSelectionPanel'
-import OperatingHoursPanel from './OperatingHoursPanel'
 import type { OperatingHours } from '../../features/consultation/model/operatingHours.types'
-import TargetCustomerPanel from './TargetCustomerPanel'
 import type { TargetCustomerSelection } from '../../features/consultation/model/targetCustomerOptions'
-import {
-  STORE_CATEGORIES,
-  STORE_CATEGORY_LABELS,
-} from '../../features/consultation/model/consultationOptions'
 import type { ConsultationSession } from '../../features/consultation/model/consultation.types'
 import { formatTargetCustomerGroup } from '../../features/consultation/model/consultationHistory'
 import { useConsultationHistory } from '../../features/consultation/hooks/useConsultationHistory'
@@ -34,80 +25,13 @@ import { useCategorySequence } from '../../features/consultation/hooks/useCatego
 import { useConversationTransition } from '../../features/consultation/hooks/useConversationTransition'
 import { ConsultationSidebar } from './ConsultationSidebar'
 import { ConsultationDeleteDialog } from './ConsultationDeleteDialog'
-import { LogoutButton } from './ConsultationControls.styles'
-import { PlusIcon } from './PlusIcon'
-import * as S from './AiHomePage.styles'
+import { ConsultingLayout } from './ConsultingLayout'
+import { ConsultationComposer } from './ConsultationComposer'
+import { ConsultationConversation } from './ConsultationConversation'
+import { ConsultationStart } from './ConsultationStart'
+import { ConsultationStorageFeedback } from './ConsultationStorageFeedback'
 
-const CATEGORY_CONFIRM_INDEX = 4 + STORE_CATEGORIES.length
 const ASSISTANT_RESPONSE_LOADING_DELAY = 1500
-const STARTER_PROMPTS = [
-  '수원역 근처에 브런치 카페를 열고 싶어요.',
-  '직장인이 많이 찾는 점심 식당 입지를 추천해 주세요.',
-  '20대가 많이 찾는 팝업스토어 위치를 찾고 싶어요.',
-] as const
-
-function ArrowUpIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 19V5M6.5 10.5 12 5l5.5 5.5" />
-    </svg>
-  )
-}
-
-function StarterPromptIcon({ index }: { index: number }) {
-  if (index === 0) {
-    return (
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 21s6-5.1 6-11a6 6 0 1 0-12 0c0 5.9 6 11 6 11Z" />
-        <circle cx="12" cy="10" r="2" />
-      </svg>
-    )
-  }
-
-  if (index === 1) {
-    return (
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M4 10h16v9H4zM3 10l2-5h14l2 5M8 14h3" />
-      </svg>
-    )
-  }
-
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="12" cy="12" r="8" />
-      <circle cx="12" cy="12" r="3" />
-      <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
-    </svg>
-  )
-}
-
-function FileIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
-      <path d="M14 3v5h5" />
-    </svg>
-  )
-}
-
-function DownloadIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 3v11M7.5 10.5 12 15l4.5-4.5M5 20h14" />
-    </svg>
-  )
-}
-
-function ImageIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <rect x="3" y="4" width="18" height="16" rx="2" />
-      <circle cx="8.5" cy="9" r="1.5" />
-      <path d="m4 17 4.5-4 3.5 3 2.5-2 5.5 5" />
-    </svg>
-  )
-}
-
 function AiHomePage({ user }: { user: AuthSession['user'] }) {
   const navigate = useNavigate()
   const [isRestoredSession, setIsRestoredSession] = useState(false)
@@ -137,8 +61,8 @@ function AiHomePage({ user }: { user: AuthSession['user'] }) {
   const deletionFocusRef = useRef<{ trigger: HTMLButtonElement | null } | null>(null)
 
   const {
-    sessions, activeSessionId, pinnedSessions, unpinnedSessions, openSessionMenuId,
-    editingSessionId, editingSessionTitle, setEditingSessionTitle, sessionPendingDeletion,
+    sessions, activeSessionId, pinnedSessions, unpinnedSessions, openSessionMenuId, readFailed, writeFailed,
+    editingSessionId, editingSessionTitle, setEditingSessionTitle, sessionPendingDeletion, deletionError,
     beginSession, startNewConsultation, selectSession: handleSessionSelect, toggleSessionMenu,
     startSessionRename, cancelSessionRename, submitSessionRename, pinSession, requestSessionDeletion,
     cancelSessionDeletion, confirmSessionDeletion: handleSessionDeleteConfirm,
@@ -173,6 +97,7 @@ function AiHomePage({ user }: { user: AuthSession['user'] }) {
 
   const {
     isSubmittingAnalysisReport, analysisReportSubmissionError, locationAnalysisReport,
+    reportStorageIssue, reportDeletionFailed,
     analysisProgressStage, cancelAnalysisReport, clearAnalysisProgressMessageTimer,
     resetAnalysisReportState, clearAnalysisReportError, scheduleAnalysisLoading,
     submitAnalysisReport, deleteReport, downloadAnalysisReport,
@@ -513,653 +438,164 @@ function AiHomePage({ user }: { user: AuthSession['user'] }) {
     lockedPlaceholder?: string,
     isTransitioning = false,
   ) {
-    if (isTransitioning && pendingPrompt) {
-      return (
-        <S.ComposerArea data-transitioning="true">
-          <S.TransitionComposerPlaceholder aria-hidden="true" />
-        </S.ComposerArea>
-      )
-    }
-
     return (
-      <S.ComposerArea
-        data-conversation={isLocked}
-      >
-        <S.Form
-          onSubmit={handlePromptSubmit}
-          data-expanded={isPromptExpanded}
-        >
-          <S.InputActionWrapper
-            onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget)) {
-                setIsAttachmentMenuOpen(false)
-              }
-            }}
-          >
-            <S.InputAction
-              type="button"
-              aria-label="추가 기능"
-              aria-haspopup="menu"
-              aria-expanded={isAttachmentMenuOpen}
-              disabled={isLocked}
-              onClick={() => setIsAttachmentMenuOpen((isOpen) => !isOpen)}
-            >
-              <PlusIcon />
-            </S.InputAction>
-
-            {isAttachmentMenuOpen ? (
-              <S.AttachmentMenu role="menu" aria-label="추가할 항목 선택">
-                <S.AttachmentMenuItem
-                  type="button"
-                  role="menuitem"
-                  onClick={() => setIsAttachmentMenuOpen(false)}
-                >
-                  <S.MenuItemIcon>
-                    <FileIcon />
-                  </S.MenuItemIcon>
-                  <S.MenuItemText>
-                    <strong>파일 첨부</strong>
-                    <span>PDF, 문서, 표</span>
-                  </S.MenuItemText>
-                </S.AttachmentMenuItem>
-                <S.AttachmentMenuItem
-                  type="button"
-                  role="menuitem"
-                  onClick={() => setIsAttachmentMenuOpen(false)}
-                >
-                  <S.MenuItemIcon>
-                    <ImageIcon />
-                  </S.MenuItemIcon>
-                  <S.MenuItemText>
-                    <strong>사진 첨부</strong>
-                    <span>매장 및 상권 이미지</span>
-                  </S.MenuItemText>
-                </S.AttachmentMenuItem>
-              </S.AttachmentMenu>
-            ) : null}
-          </S.InputActionWrapper>
-
-          <S.PromptInput
-            ref={promptInputRef}
-            rows={1}
-            value={prompt}
-            disabled={isLocked}
-            onChange={handlePromptChange}
-            onKeyDown={handleKeyDown}
-            placeholder={
-              isLocked
-                ? lockedPlaceholder ?? '먼저 가게 카테고리를 선택해 주세요'
-                : '궁금한 상권이나 입지를 물어보세요'
-            }
-            maxLength={CONSULTATION_PROMPT_MAX_LENGTH}
-            aria-label="AI 질문 입력"
-          />
-          <S.SubmitButton
-            type="submit"
-            disabled={isLocked || !prompt.trim()}
-            aria-label="질문 보내기"
-          >
-            <ArrowUpIcon />
-          </S.SubmitButton>
-        </S.Form>
-        {isLocked ? (
-          <S.ComposerHint>
-            {!categorySequence.isComplete
-              ? 'AI가 답변과 선택지를 작성하고 있습니다.'
-              : !confirmedCategory
-                ? '카테고리를 선택하면 다음 상담 단계로 이어집니다.'
-                : !confirmedLocation
-                  ? '희망 장소를 선택하면 입력 정보를 확인할 수 있습니다.'
-                  : !confirmedTargetCustomer
-                    ? '주요 고객층을 선택하면 입력 정보를 확인할 수 있습니다.'
-                    : !confirmedOperatingHours
-                      ? '주요 운영 시간을 선택하면 입력 정보를 확인할 수 있습니다.'
-                      : !isSummaryConfirmed
-                        ? '입력한 정보를 확인하면 상권 분석을 준비합니다.'
-                        : '확인한 조건으로 상권 분석을 준비하고 있습니다.'}
-          </S.ComposerHint>
-        ) : null}
-      </S.ComposerArea>
+      <ConsultationComposer
+        isLocked={isLocked}
+        lockedPlaceholder={lockedPlaceholder}
+        isTransitioning={isTransitioning}
+        pendingPrompt={pendingPrompt}
+        prompt={prompt}
+        isPromptExpanded={isPromptExpanded}
+        isAttachmentMenuOpen={isAttachmentMenuOpen}
+        promptInputRef={promptInputRef}
+        categorySequence={categorySequence}
+        confirmedCategory={confirmedCategory}
+        confirmedLocation={confirmedLocation}
+        confirmedTargetCustomer={confirmedTargetCustomer}
+        confirmedOperatingHours={confirmedOperatingHours}
+        isSummaryConfirmed={isSummaryConfirmed}
+        handlePromptSubmit={handlePromptSubmit}
+        handlePromptChange={handlePromptChange}
+        handleKeyDown={handleKeyDown}
+        setIsAttachmentMenuOpen={setIsAttachmentMenuOpen}
+      />
     )
   }
 
   return (
-    <S.PageShell>
-      <ConsultationSidebar
-        user={user}
-        sessionCount={sessions.length}
-        activeSessionId={activeSessionId}
-        pinnedSessions={pinnedSessions}
-        unpinnedSessions={unpinnedSessions}
-        openSessionMenuId={openSessionMenuId}
-        editingSessionId={editingSessionId}
-        editingSessionTitle={editingSessionTitle}
-        setEditingSessionTitle={setEditingSessionTitle}
-        startNewConsultation={startNewConsultation}
-        handleSessionSelect={handleSessionSelect}
-        toggleSessionMenu={toggleSessionMenu}
-        startSessionRename={startSessionRename}
-        cancelSessionRename={cancelSessionRename}
-        submitSessionRename={submitSessionRename}
-        pinSession={pinSession}
-        requestSessionDeletion={openSessionDeletion}
-        handleLogout={handleLogout}
-        newChatButtonRef={newChatButtonRef}
-        isDeletionDialogOpen={sessionPendingDeletion !== null}
-      />
-
-      <S.Workspace inert={sessionPendingDeletion !== null}>
-        <S.TopBar>
-          <S.MobileBrandLogo src="/pingdom-logo.png" alt="Pingdom" />
-          <LogoutButton type="button" onClick={handleLogout}>
-            로그아웃
-          </LogoutButton>
-        </S.TopBar>
-
-        <S.ChatMain
-          data-conversation={isCollectingCategory}
-          data-transitioning={isTransitioningToConversation}
-          ref={chatMainRef}
-          tabIndex={-1}
-        >
-          {pendingPrompt ? (
-            <S.FloatingPromptBubble
-              data-handoff={submittedPrompt !== null}
-              aria-hidden={submittedPrompt !== null}
-            >
-              {pendingPrompt}
-            </S.FloatingPromptBubble>
-          ) : null}
-          {submittedPrompt ? (
-            <S.ConversationLayout
-              aria-live="polite"
-              onWheel={handleConversationGutterWheel}
-            >
-              <S.ConversationMessages ref={conversationMessagesRef}>
-                <S.UserMessageRow data-initial-prompt-row="true">
-                  <S.UserMessageBubble>{submittedPrompt}</S.UserMessageBubble>
-                </S.UserMessageRow>
-
-                <S.AssistantMessageRow>
-                  <S.AssistantAvatar aria-hidden="true">
-                    <img src="/pingdom-favicon.png" alt="" />
-                  </S.AssistantAvatar>
-                  <S.AssistantMessageContent
-                    data-streaming={
-                      initialTypewriter.isTyping ||
-                      (initialTypewriter.isComplete &&
-                        !categorySequence.isComplete)
-                    }
-                  >
-                    <S.AssistantIntro>
-                      {initialTypewriter.displayedText ? (
-                        <>
-                          {initialTypewriter.displayedText}
-                          {initialTypewriter.isTyping ? (
-                            <S.TypingCursor aria-hidden="true" />
-                          ) : null}
-                        </>
-                      ) : (
-                        <S.TypingIndicator aria-label="AI가 답변을 작성하고 있습니다">
-                          <span />
-                          <span />
-                          <span />
-                        </S.TypingIndicator>
-                      )}
-                    </S.AssistantIntro>
-
-                    {initialTypewriter.isComplete ? (
-                    <S.CategoryPanel
-                      data-animated="true"
-                      data-streaming={!categorySequence.isComplete}
-                    >
-                      <S.CategoryPanelHeader>
-                        <S.CategoryPanelTitle>
-                          <span>{categorySequence.displayedItems[0]}</span>
-                          {categorySequence.activeItemIndex === 0 ? (
-                            <S.TypingCursor aria-hidden="true" />
-                          ) : null}
-                        </S.CategoryPanelTitle>
-                        <S.StepBadge>
-                          {categorySequence.displayedItems[1]}
-                          {categorySequence.activeItemIndex === 1 ? (
-                            <S.TypingCursor aria-hidden="true" />
-                          ) : null}
-                        </S.StepBadge>
-                      </S.CategoryPanelHeader>
-
-                      <S.CategoryForm onSubmit={handleCategorySubmit}>
-                        <S.CategoryFieldset
-                          disabled={
-                            isSelectionConfirmed || !categorySequence.isComplete
-                          }
-                        >
-                          <S.CategoryQuestion>
-                            {categorySequence.displayedItems[2]}
-                            {categorySequence.activeItemIndex === 2 ? (
-                              <S.TypingCursor aria-hidden="true" />
-                            ) : null}
-                          </S.CategoryQuestion>
-                          <S.CategoryHelp>
-                            {categorySequence.displayedItems[3]}
-                            {categorySequence.activeItemIndex === 3 ? (
-                              <S.TypingCursor aria-hidden="true" />
-                            ) : null}
-                          </S.CategoryHelp>
-
-                          <S.CategoryList>
-                            {STORE_CATEGORIES.map(({ code }, categoryIndex) => {
-                              const isSelected = selectedCategory === code
-                              const displayedLabel =
-                                categorySequence.displayedItems[categoryIndex + 4]
-
-                              if (!displayedLabel) {
-                                return null
-                              }
-
-                              return (
-                                <S.CategoryOption
-                                  key={code}
-                                  type="button"
-                                  aria-pressed={isSelected}
-                                  data-selected={isSelected}
-                                  onClick={() => handleCategorySelect(code)}
-                                >
-                                  <S.SelectionIndicator aria-hidden="true">
-                                    {isSelected ? '✓' : ''}
-                                  </S.SelectionIndicator>
-                                  <S.CategoryTypingText>
-                                    <span>{displayedLabel}</span>
-                                    {categorySequence.activeItemIndex ===
-                                    categoryIndex + 4 ? (
-                                      <S.TypingCursor aria-hidden="true" />
-                                    ) : null}
-                                  </S.CategoryTypingText>
-                                </S.CategoryOption>
-                              )
-                            })}
-                          </S.CategoryList>
-
-                          {selectedCategory === 'OTHER' ? (
-                            <S.CustomCategoryField>
-                              <S.CustomCategoryLabel htmlFor="custom-category">
-                                어떤 가게인지 직접 입력해 주세요
-                              </S.CustomCategoryLabel>
-                              <S.CustomCategoryInput
-                                id="custom-category"
-                                value={customCategory}
-                                onChange={(event) =>
-                                  setCustomCategory(event.currentTarget.value)
-                                }
-                                placeholder="예: 반려동물 용품점"
-                                maxLength={40}
-                                autoFocus
-                              />
-                            </S.CustomCategoryField>
-                          ) : null}
-                        </S.CategoryFieldset>
-
-                        <S.CategoryConfirmButton
-                          type="submit"
-                          disabled={!canConfirmCategory || isSelectionConfirmed}
-                        >
-                          {isSelectionConfirmed
-                            ? '선택 완료'
-                            : categorySequence.displayedItems[
-                                CATEGORY_CONFIRM_INDEX
-                              ]}
-                          {!isSelectionConfirmed &&
-                          categorySequence.activeItemIndex ===
-                            CATEGORY_CONFIRM_INDEX ? (
-                            <S.TypingCursor aria-hidden="true" />
-                          ) : null}
-                        </S.CategoryConfirmButton>
-                      </S.CategoryForm>
-                    </S.CategoryPanel>
-                    ) : null}
-                  </S.AssistantMessageContent>
-                </S.AssistantMessageRow>
-
-                {confirmedCategory && confirmedCategoryLabel ? (
-                  <>
-                    <S.UserMessageRow>
-                      <S.UserMessageBubble>
-                        {confirmedCategoryLabel}
-                      </S.UserMessageBubble>
-                    </S.UserMessageRow>
-                    <S.AssistantMessageRow>
-                      <S.AssistantAvatar aria-hidden="true">
-                        <img src="/pingdom-favicon.png" alt="" />
-                      </S.AssistantAvatar>
-                      <S.AssistantMessageContent>
-                        <S.AssistantFollowup
-                          role="status"
-                          aria-busy={followupTypewriter.isTyping}
-                        >
-                          {followupTypewriter.displayedText ? (
-                            <>
-                              {followupTypewriter.displayedText}
-                              {followupTypewriter.isTyping ? (
-                                <S.TypingCursor aria-hidden="true" />
-                              ) : null}
-                            </>
-                          ) : (
-                            <S.TypingIndicator aria-label="AI가 답변을 작성하고 있습니다">
-                              <span />
-                              <span />
-                              <span />
-                            </S.TypingIndicator>
-                          )}
-                        </S.AssistantFollowup>
-
-                        {followupTypewriter.isComplete ? (
-                          <LocationSelectionPanel
-                            confirmedLocation={confirmedLocation}
-                            onConfirm={handleLocationConfirm}
-                          />
-                        ) : null}
-                      </S.AssistantMessageContent>
-                    </S.AssistantMessageRow>
-                  </>
-                ) : null}
-
-                {confirmedLocation && confirmedCategoryLabel ? (
-                  <>
-                    <S.UserMessageRow>
-                      <S.UserMessageBubble>
-                        {confirmedLocation.displayName}
-                      </S.UserMessageBubble>
-                    </S.UserMessageRow>
-                    <S.AssistantMessageRow>
-                      <S.AssistantAvatar aria-hidden="true">
-                        <img src="/pingdom-favicon.png" alt="" />
-                      </S.AssistantAvatar>
-                      <S.AssistantMessageContent>
-                        <S.AssistantFollowup
-                          role="status"
-                          aria-busy={locationConfirmationTypewriter.isTyping}
-                        >
-                          {locationConfirmationTypewriter.displayedText ? (
-                            <>
-                              {locationConfirmationTypewriter.displayedText}
-                              {locationConfirmationTypewriter.isTyping ? (
-                                <S.TypingCursor aria-hidden="true" />
-                              ) : null}
-                            </>
-                          ) : (
-                            <S.TypingIndicator aria-label="AI가 답변을 작성하고 있습니다">
-                              <span />
-                              <span />
-                              <span />
-                            </S.TypingIndicator>
-                          )}
-                        </S.AssistantFollowup>
-
-                        {locationConfirmationTypewriter.isComplete ? (
-                          <TargetCustomerPanel
-                            confirmedCustomer={confirmedTargetCustomer}
-                            onConfirm={handleTargetCustomerConfirm}
-                          />
-                        ) : null}
-                      </S.AssistantMessageContent>
-                    </S.AssistantMessageRow>
-                  </>
-                ) : null}
-
-                {confirmedTargetCustomer && confirmedLocation && confirmedCategoryLabel ? (
-                  <>
-                    <S.UserMessageRow>
-                      <S.UserMessageBubble>
-                        {confirmedTargetCustomer.ageGroups.join(', ')} ·{' '}
-                        {confirmedTargetCustomer.nationality}
-                      </S.UserMessageBubble>
-                    </S.UserMessageRow>
-                    <S.AssistantMessageRow>
-                      <S.AssistantAvatar aria-hidden="true">
-                        <img src="/pingdom-favicon.png" alt="" />
-                      </S.AssistantAvatar>
-                      <S.AssistantMessageContent>
-                        <S.AssistantFollowup
-                          role="status"
-                          aria-busy={targetCustomerConfirmationTypewriter.isTyping}
-                        >
-                          {targetCustomerConfirmationTypewriter.displayedText ? (
-                            <>
-                              {targetCustomerConfirmationTypewriter.displayedText}
-                              {targetCustomerConfirmationTypewriter.isTyping ? (
-                                <S.TypingCursor aria-hidden="true" />
-                              ) : null}
-                            </>
-                          ) : (
-                            <S.TypingIndicator aria-label="AI가 답변을 작성하고 있습니다">
-                              <span />
-                              <span />
-                              <span />
-                            </S.TypingIndicator>
-                          )}
-                        </S.AssistantFollowup>
-
-                        {targetCustomerConfirmationTypewriter.isComplete ? (
-                          <OperatingHoursPanel
-                            confirmedOperatingHours={confirmedOperatingHours}
-                            onConfirm={handleOperatingHoursConfirm}
-                          />
-                        ) : null}
-                      </S.AssistantMessageContent>
-                    </S.AssistantMessageRow>
-                  </>
-                ) : null}
-
-                {confirmedOperatingHours && confirmedTargetCustomer && confirmedLocation && confirmedCategoryLabel ? (
-                  <>
-                    <S.UserMessageRow>
-                      <S.UserMessageBubble>
-                        {confirmedOperatingHours.operatingDays ?? '평일'}{' '}
-                        {confirmedOperatingHours.startTime} ~{' '}
-                        {confirmedOperatingHours.endTime}
-                      </S.UserMessageBubble>
-                    </S.UserMessageRow>
-                    <S.AssistantMessageRow>
-                      <S.AssistantAvatar aria-hidden="true">
-                        <img src="/pingdom-favicon.png" alt="" />
-                      </S.AssistantAvatar>
-                      <S.AssistantMessageContent>
-                        <S.AssistantFollowup
-                          role="status"
-                          aria-busy={operatingHoursConfirmationTypewriter.isTyping}
-                        >
-                          {operatingHoursConfirmationTypewriter.displayedText ? (
-                            <>
-                              {operatingHoursConfirmationTypewriter.displayedText}
-                              {operatingHoursConfirmationTypewriter.isTyping ? (
-                                <S.TypingCursor aria-hidden="true" />
-                              ) : null}
-                            </>
-                          ) : (
-                            <S.TypingIndicator aria-label="AI가 답변을 작성하고 있습니다">
-                              <span />
-                              <span />
-                              <span />
-                            </S.TypingIndicator>
-                          )}
-                        </S.AssistantFollowup>
-
-                        {operatingHoursConfirmationTypewriter.isComplete ? (
-                          <ConsultationSummaryPanel
-                            categoryLabel={confirmedCategoryLabel}
-                            location={confirmedLocation}
-                            targetCustomer={confirmedTargetCustomer}
-                            operatingHours={confirmedOperatingHours}
-                            categoryOptions={STORE_CATEGORY_LABELS}
-                            additionalDetails={additionalDetails}
-                            isConfirmed={isSummaryConfirmed}
-                            isSubmitting={isSubmittingAnalysisReport}
-                            submissionError={analysisReportSubmissionError}
-                            accountEmail={user.email}
-                            onAdditionalDetailsChange={setAdditionalDetails}
-                            onCategoryChange={handleSummaryCategoryChange}
-                            onLocationChange={handleSummaryLocationChange}
-                            onTargetCustomerChange={handleTargetCustomerChange}
-                            onOperatingHoursChange={handleOperatingHoursChange}
-                            onConfirm={handleSummaryConfirm}
-                          />
-                        ) : null}
-                      </S.AssistantMessageContent>
-                    </S.AssistantMessageRow>
-                  </>
-                ) : null}
-
-                {isSummaryConfirmed ? (
-                  <>
-                    <S.UserMessageRow>
-                      <S.UserMessageBubble>
-                        입력한 정보가 맞아요.
-                        {confirmedAdditionalDetails
-                          ? `\n기타 요청사항: ${confirmedAdditionalDetails}`
-                          : ''}
-                      </S.UserMessageBubble>
-                    </S.UserMessageRow>
-                    {isSubmittingAnalysisReport ? (
-                      <>
-                        {analysisProgressStage ? (
-                          <S.AssistantMessageRow>
-                            <S.AssistantAvatar aria-hidden="true">
-                              <img src="/pingdom-favicon.png" alt="" />
-                            </S.AssistantAvatar>
-                            <S.AssistantMessageContent>
-                              {analysisProgressStage === 'initial-loading' ? (
-                                <S.TypingIndicator aria-label="분석 요청을 전송하고 있습니다">
-                                  <span />
-                                  <span />
-                                  <span />
-                                </S.TypingIndicator>
-                              ) : (
-                                <S.AssistantFollowup role="status">
-                                  {analysisProgressTypewriter.displayedText}
-                                  {analysisProgressTypewriter.isTyping ? (
-                                    <S.TypingCursor aria-hidden="true" />
-                                  ) : null}
-                                </S.AssistantFollowup>
-                              )}
-                            </S.AssistantMessageContent>
-                          </S.AssistantMessageRow>
-                        ) : null}
-                        {analysisProgressStage === 'analysis-loading' ? (
-                          <S.AssistantMessageRow>
-                            <S.AssistantAvatar aria-hidden="true">
-                              <img src="/pingdom-favicon.png" alt="" />
-                            </S.AssistantAvatar>
-                            <S.AssistantMessageContent>
-                              <S.TypingIndicator aria-label="상권 분석을 진행하고 있습니다">
-                                <span />
-                                <span />
-                                <span />
-                              </S.TypingIndicator>
-                            </S.AssistantMessageContent>
-                          </S.AssistantMessageRow>
-                        ) : null}
-                      </>
-                    ) : locationAnalysisReport ? (
-                      <S.AssistantMessageRow>
-                        <S.AssistantAvatar aria-hidden="true">
-                          <img src="/pingdom-favicon.png" alt="" />
-                        </S.AssistantAvatar>
-                        <S.AssistantMessageContent>
-                          <S.AssistantFollowup role="status">
-                            {analysisCompletionTypewriter.displayedText}
-                            {analysisCompletionTypewriter.isTyping ? (
-                              <S.TypingCursor aria-hidden="true" />
-                            ) : null}
-                          </S.AssistantFollowup>
-                          {analysisCompletionTypewriter.isComplete ? (
-                            <S.AnalysisReportDownloadButton
-                              type="button"
-                              onClick={handleLocationAnalysisReportDownload}
-                            >
-                              <DownloadIcon />
-                              PDF 보고서 다운로드
-                            </S.AnalysisReportDownloadButton>
-                          ) : null}
-                        </S.AssistantMessageContent>
-                      </S.AssistantMessageRow>
-                    ) : null}
-                  </>
-                ) : null}
-
-                <S.ConversationEnd />
-              </S.ConversationMessages>
-
-              <S.ConversationComposer>
-                {renderComposer(
-                  true,
-                  !categorySequence.isComplete
-                    ? 'AI가 답변과 선택지를 작성하고 있어요'
-                    : !confirmedCategory
-                      ? '먼저 가게 카테고리를 선택해 주세요'
-                      : !followupTypewriter.isComplete
-                        ? 'AI가 다음 질문을 작성하고 있어요'
-                        : !confirmedLocation
-                          ? '희망 장소를 선택해 주세요'
-                          : !locationConfirmationTypewriter.isComplete
-                            ? 'AI가 다음 질문을 작성하고 있어요'
-                          : !confirmedTargetCustomer
-                            ? '주요 고객층을 선택해 주세요'
-                            : !targetCustomerConfirmationTypewriter.isComplete
-                              ? 'AI가 다음 질문을 작성하고 있어요'
-                            : !confirmedOperatingHours
-                              ? '주요 운영 시간을 선택해 주세요'
-                              : !operatingHoursConfirmationTypewriter.isComplete
-                                ? 'AI가 다음 질문을 작성하고 있어요'
-                            : !isSummaryConfirmed
-                              ? '입력한 정보를 확인해 주세요'
-                              : '상권 분석을 준비하고 있어요',
-                )}
-              </S.ConversationComposer>
-            </S.ConversationLayout>
-          ) : (
-            <S.EmptyState
-              aria-live="polite"
-              data-leaving={isTransitioningToConversation}
-            >
-              <S.MessageTitle>어떤 가게를 준비하고 계신가요?</S.MessageTitle>
-              <S.MessageText>
-                준비하고 있는 가게를 편하게 말씀해 주세요. 필요한 조건은
-                대화를 통해 하나씩 여쭤볼게요.
-              </S.MessageText>
-              {renderComposer(
-                isTransitioningToConversation,
-                '상담 대화로 이동하고 있어요',
-                isTransitioningToConversation,
-              )}
-              <S.StarterPromptSection aria-label="상담 시작 추천 질문">
-                <S.StarterPromptList>
-                  {STARTER_PROMPTS.map((starterPrompt) => (
-                    <S.StarterPromptButton
-                      key={starterPrompt}
-                      type="button"
-                      onClick={() => handleStarterPromptSelect(starterPrompt)}
-                    >
-                      <S.StarterPromptIcon>
-                        <StarterPromptIcon index={STARTER_PROMPTS.indexOf(starterPrompt)} />
-                      </S.StarterPromptIcon>
-                      <span>{starterPrompt}</span>
-                    </S.StarterPromptButton>
-                  ))}
-                </S.StarterPromptList>
-              </S.StarterPromptSection>
-            </S.EmptyState>
-          )}
-        </S.ChatMain>
-      </S.Workspace>
-
-      {sessionPendingDeletion ? (
+    <ConsultingLayout
+      sidebar={(
+        <ConsultationSidebar
+          user={user}
+          sessionCount={sessions.length}
+          activeSessionId={activeSessionId}
+          pinnedSessions={pinnedSessions}
+          unpinnedSessions={unpinnedSessions}
+          openSessionMenuId={openSessionMenuId}
+          editingSessionId={editingSessionId}
+          editingSessionTitle={editingSessionTitle}
+          setEditingSessionTitle={setEditingSessionTitle}
+          startNewConsultation={startNewConsultation}
+          handleSessionSelect={handleSessionSelect}
+          toggleSessionMenu={toggleSessionMenu}
+          startSessionRename={startSessionRename}
+          cancelSessionRename={cancelSessionRename}
+          submitSessionRename={submitSessionRename}
+          pinSession={pinSession}
+          requestSessionDeletion={openSessionDeletion}
+          handleLogout={handleLogout}
+          newChatButtonRef={newChatButtonRef}
+          isDeletionDialogOpen={sessionPendingDeletion !== null}
+        />
+      )}
+      overlay={sessionPendingDeletion ? (
         <ConsultationDeleteDialog
           session={sessionPendingDeletion}
+          deletionError={deletionError}
           onCancel={cancelSessionDeletion}
           onConfirm={handleSessionDeleteConfirm}
         />
       ) : null}
-    </S.PageShell>
+      feedback={(
+        <ConsultationStorageFeedback
+          readFailed={readFailed}
+          writeFailed={writeFailed}
+          reportStorageIssue={reportStorageIssue}
+          reportDeletionFailed={reportDeletionFailed}
+        />
+      )}
+      isDeletionDialogOpen={sessionPendingDeletion !== null}
+      handleLogout={handleLogout}
+      isCollectingCategory={isCollectingCategory}
+      isTransitioningToConversation={isTransitioningToConversation}
+      chatMainRef={chatMainRef}
+      pendingPrompt={pendingPrompt}
+      hasSubmittedPrompt={submittedPrompt !== null}
+    >
+      {submittedPrompt ? (
+        <ConsultationConversation
+          state={{
+            submittedPrompt,
+            initialTypewriter,
+            categorySequence,
+            selectedCategory,
+            customCategory,
+            isSelectionConfirmed,
+            canConfirmCategory,
+            confirmedCategory,
+            confirmedCategoryLabel,
+            confirmedLocation,
+            confirmedTargetCustomer,
+            confirmedOperatingHours,
+            followupTypewriter,
+            locationConfirmationTypewriter,
+            targetCustomerConfirmationTypewriter,
+            operatingHoursConfirmationTypewriter,
+            analysisProgressTypewriter,
+            analysisCompletionTypewriter,
+            isSummaryConfirmed,
+            additionalDetails,
+            confirmedAdditionalDetails,
+            isSubmittingAnalysisReport,
+            analysisReportSubmissionError,
+            analysisProgressStage,
+            hasAnalysisReport: locationAnalysisReport !== null,
+            accountEmail: user.email,
+          }}
+          actions={{
+            handleConversationGutterWheel,
+            handleCategorySubmit,
+            handleCategorySelect,
+            setCustomCategory,
+            handleLocationConfirm,
+            handleTargetCustomerConfirm,
+            handleOperatingHoursConfirm,
+            setAdditionalDetails,
+            handleSummaryCategoryChange,
+            handleSummaryLocationChange,
+            handleTargetCustomerChange,
+            handleOperatingHoursChange,
+            handleSummaryConfirm,
+            handleLocationAnalysisReportDownload,
+          }}
+          conversationMessagesRef={conversationMessagesRef}
+          composer={renderComposer(
+            true,
+            !categorySequence.isComplete
+              ? 'AI가 답변과 선택지를 작성하고 있어요'
+              : !confirmedCategory
+                ? '먼저 가게 카테고리를 선택해 주세요'
+                : !followupTypewriter.isComplete
+                  ? 'AI가 다음 질문을 작성하고 있어요'
+                  : !confirmedLocation
+                    ? '희망 장소를 선택해 주세요'
+                    : !locationConfirmationTypewriter.isComplete
+                      ? 'AI가 다음 질문을 작성하고 있어요'
+                    : !confirmedTargetCustomer
+                      ? '주요 고객층을 선택해 주세요'
+                      : !targetCustomerConfirmationTypewriter.isComplete
+                        ? 'AI가 다음 질문을 작성하고 있어요'
+                      : !confirmedOperatingHours
+                        ? '주요 운영 시간을 선택해 주세요'
+                        : !operatingHoursConfirmationTypewriter.isComplete
+                          ? 'AI가 다음 질문을 작성하고 있어요'
+                      : !isSummaryConfirmed
+                        ? '입력한 정보를 확인해 주세요'
+                        : '상권 분석을 준비하고 있어요',
+          )}
+        />
+      ) : (
+        <ConsultationStart
+          isTransitioningToConversation={isTransitioningToConversation}
+          handleStarterPromptSelect={handleStarterPromptSelect}
+          composer={renderComposer(
+            isTransitioningToConversation,
+            '상담 대화로 이동하고 있어요',
+            isTransitioningToConversation,
+          )}
+        />
+      )}
+    </ConsultingLayout>
   )
 }
 

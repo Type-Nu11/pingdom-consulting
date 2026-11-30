@@ -9,6 +9,7 @@ const baseline = JSON.parse(readFileSync(new URL('./fixtures/consultation-animat
 const pagePath = 'src/pages/home/AiHomePage.tsx'
 const parse = path => ts.createSourceFile(path, readFileSync(new URL(path, root), 'utf8'), ts.ScriptTarget.Latest, true, path.endsWith('tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
 const page = parse(pagePath)
+const conversation = parse('src/pages/home/ConsultationConversation.tsx')
 const main = page.statements.find(node => node.name?.text === 'AiHomePage')
 const hooks = Object.fromEntries(['useTypewriter', 'useCategorySequence', 'useConversationTransition'].map(name => [name, parse(`src/features/consultation/hooks/${name}.ts`)]))
 const declarations = block => block.statements.filter(ts.isVariableStatement).flatMap(node => [...node.declarationList.declarations])
@@ -24,7 +25,7 @@ test('the same sequence, timing constants and animation defaults retain a single
   assert.equal(baseline.sourcePath, pagePath)
   const owners = {
     CATEGORY_TEXT_SEQUENCE: hooks.useCategorySequence,
-    CATEGORY_CONFIRM_INDEX: page,
+    CATEGORY_CONFIRM_INDEX: conversation,
     ASSISTANT_RESPONSE_LOADING_DELAY: page,
     CONVERSATION_TRANSITION_DELAY: hooks.useConversationTransition,
   }
@@ -32,7 +33,7 @@ test('the same sequence, timing constants and animation defaults retain a single
     const owner = declarations(file).filter(node => node.name.text === name)
     assert.equal(owner.length, 1)
     assert.equal(hash(owner[0]), baseline.constants[name])
-    for (const other of [page, ...Object.values(hooks)].filter(source => source !== file)) {
+    for (const other of [page, conversation, ...Object.values(hooks)].filter(source => source !== file)) {
       assert.ok(!declarations(other).some(node => node.name.text === name))
     }
   }

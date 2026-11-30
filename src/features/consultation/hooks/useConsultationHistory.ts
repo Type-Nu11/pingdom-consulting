@@ -15,7 +15,12 @@ type ConsultationHistoryOptions = {
 
 // The account-keyed page owns draft fields and request cancellation.
 export function useConsultationHistory({ userId, draft, onRestore, onReset, onDeleteReport }: ConsultationHistoryOptions) {
-  const [storedHistory] = useState(() => readConsultationHistory(userId))
+  const [{ storedHistory, readFailed }] = useState(() => {
+    let readFailed = false
+    const storedHistory = readConsultationHistory(userId, () => { readFailed = true })
+    return { storedHistory, readFailed }
+  })
+  const [writeFailed, setWriteFailed] = useState(false)
   const [sessions, setSessions] = useState<ConsultationSession[]>(() => storedHistory.sessions)
   const sessionsRef = useRef<ConsultationSession[]>(storedHistory.sessions)
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
@@ -23,6 +28,7 @@ export function useConsultationHistory({ userId, draft, onRestore, onReset, onDe
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null)
   const [editingSessionTitle, setEditingSessionTitle] = useState('')
   const [sessionPendingDeletion, setSessionPendingDeletion] = useState<ConsultationSession | null>(null)
+  const [deletionError, setDeletionError] = useState<'read' | 'write' | null>(null)
   const {
     pendingPrompt, submittedPrompt, assistantMessage, selectedCategory, confirmedCategory,
     customCategory, confirmedCustomCategory, confirmedLocation, confirmedTargetCustomer,
@@ -31,7 +37,9 @@ export function useConsultationHistory({ userId, draft, onRestore, onReset, onDe
 
   useEffect(() => {
     if (!activeSessionId) {
-      writeConsultationHistory({ activeSessionId: null, sessions: sessionsRef.current }, userId)
+      if (readFailed) return
+      const saved = writeConsultationHistory({ activeSessionId: null, sessions: sessionsRef.current }, userId)
+      setWriteFailed(!saved)
       return
     }
 
@@ -47,24 +55,27 @@ export function useConsultationHistory({ userId, draft, onRestore, onReset, onDe
       confirmedOperatingHours, additionalDetails, confirmedAdditionalDetails, isSummaryConfirmed,
     }
 
-    setSessions(currentSessions => {
-      const nextSessions = sortSessions([activeSession, ...currentSessions.filter(session => session.id !== activeSessionId)])
-      sessionsRef.current = nextSessions
-      writeConsultationHistory({ activeSessionId, sessions: nextSessions }, userId)
-      return nextSessions
-    })
+    const nextSessions = sortSessions([activeSession, ...sessionsRef.current.filter(session => session.id !== activeSessionId)])
+    sessionsRef.current = nextSessions
+    // Keep editing in memory, but never replace a history that could not be read.
+    if (!readFailed) setWriteFailed(!writeConsultationHistory({ activeSessionId, sessions: nextSessions }, userId))
+    setSessions(nextSessions)
   }, [
     activeSessionId, additionalDetails, assistantMessage, confirmedAdditionalDetails,
     confirmedCategory, confirmedCustomCategory, confirmedLocation, confirmedOperatingHours,
     confirmedTargetCustomer, customCategory, isSummaryConfirmed, pendingPrompt, selectedCategory,
-    submittedPrompt, userId,
+    readFailed, submittedPrompt, userId,
   ])
 
-  function saveSessions(nextSessions: ConsultationSession[], nextActiveSessionId = activeSessionId) {
+  function replaceSessions(nextSessions: ConsultationSession[]) {
+    sessionsRef.current = nextSessions
+    setSessions(nextSessions)
+  }
+
+  function saveSessions(nextSessions: ConsultationSession[]) {
     const sorted = sortSessions(nextSessions)
-    sessionsRef.current = sorted
-    setSessions(sorted)
-    writeConsultationHistory({ activeSessionId: nextActiveSessionId, sessions: sorted }, userId)
+    replaceSessions(sorted)
+    if (!readFailed) setWriteFailed(!writeConsultationHistory({ activeSessionId, sessions: sorted }, userId))
   }
 
   function beginSession() {
@@ -111,28 +122,44 @@ export function useConsultationHistory({ userId, draft, onRestore, onReset, onDe
   }
 
   function requestSessionDeletion(sessionId: string) {
+    setDeletionError(null)
     setSessionPendingDeletion(sessionsRef.current.find(session => session.id === sessionId) ?? null)
     setOpenSessionMenuId(null)
   }
 
   function cancelSessionDeletion() {
+    setDeletionError(null)
     setSessionPendingDeletion(null)
   }
 
   function confirmSessionDeletion() {
     if (!sessionPendingDeletion) return
-    const isActive = activeSessionId === sessionPendingDeletion.id
-    saveSessions(sessionsRef.current.filter(session => session.id !== sessionPendingDeletion.id), isActive ? null : activeSessionId)
-    onDeleteReport(sessionPendingDeletion.id)
-    setSessionPendingDeletion(null)
+    if (readFailed) {
+      setDeletionError('read')
+      return
+    }
+
+    const { id } = sessionPendingDeletion
+    const isActive = activeSessionId === id
+    const nextSessions = sortSessions(sessionsRef.current.filter(session => session.id !== id))
+    // Only remove the session from memory after the matching history write succeeds.
+    if (!writeConsultationHistory({ activeSessionId: isActive ? null : activeSessionId, sessions: nextSessions }, userId)) {
+      setDeletionError('write')
+      return
+    }
+
+    replaceSessions(nextSessions)
+    setWriteFailed(false)
+    onDeleteReport(id)
+    cancelSessionDeletion()
     if (isActive) startNewConsultation()
   }
 
   return {
-    sessions, activeSessionId,
+    sessions, activeSessionId, readFailed, writeFailed,
     pinnedSessions: sessions.filter(session => session.isPinned),
     unpinnedSessions: sessions.filter(session => !session.isPinned),
-    openSessionMenuId, editingSessionId, editingSessionTitle, setEditingSessionTitle, sessionPendingDeletion,
+    openSessionMenuId, editingSessionId, editingSessionTitle, setEditingSessionTitle, sessionPendingDeletion, deletionError,
     beginSession, startNewConsultation, selectSession, toggleSessionMenu, startSessionRename,
     cancelSessionRename, submitSessionRename, pinSession, requestSessionDeletion,
     cancelSessionDeletion, confirmSessionDeletion,

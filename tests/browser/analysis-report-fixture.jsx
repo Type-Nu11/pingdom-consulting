@@ -58,7 +58,8 @@ function Session({ userId, switchAccount, unmount }) {
   }, [analysisProgressStage, typewriterComplete, scheduleAnalysisLoading])
   useLayoutEffect(() => {
     qa.state = { userId, activeSessionId, confirmed, submitting: report.isSubmittingAnalysisReport,
-      error: report.analysisReportSubmissionError, filename: report.locationAnalysisReport?.filename ?? null, stage: analysisProgressStage }
+      error: report.analysisReportSubmissionError, filename: report.locationAnalysisReport?.filename ?? null,
+      stage: analysisProgressStage, storageIssue: report.reportStorageIssue, deletionFailed: report.reportDeletionFailed }
     const reset = () => {
       report.cancelAnalysisReport(); report.clearAnalysisProgressMessageTimer(); report.resetAnalysisReportState()
       setConfirmed(false); setTypewriterComplete(false)

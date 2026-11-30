@@ -11,6 +11,13 @@ const page = parse('src/pages/home/AiHomePage.tsx')
 const sidebar = parse('src/pages/home/ConsultationSidebar.tsx').statements.find(node => node.name?.text === 'ConsultationSidebar')
 const deleteDialog = parse('src/pages/home/ConsultationDeleteDialog.tsx').statements.find(node => node.name?.text === 'ConsultationDeleteDialog')
 const plusIcon = parse('src/pages/home/PlusIcon.tsx').statements.find(node => node.name?.text === 'PlusIcon')
+const viewSources = Object.fromEntries(
+  ['ConsultingLayout', 'ConsultationConversation', 'ConsultationStart', 'ConsultationComposer']
+    .map(name => [name, parse(`src/pages/home/${name}.tsx`)]),
+)
+const view = name => viewSources[name].statements.find(node => node.name?.text === name)
+const viewReturn = name => view(name).body.statements.find(ts.isReturnStatement).expression.expression
+const jsxProps = element => Object.fromEntries(element.attributes.properties.map(prop => [prop.name.getText(), prop.initializer.expression]))
 const flow = parse('src/features/consultation/hooks/useConsultationFlow.ts')
 const intro = parse('src/features/consultation/hooks/useConsultationIntro.ts')
 const introHook = intro.statements.find(node => node.name?.text === 'useConsultationIntro')
@@ -40,6 +47,33 @@ const hash = node => createHash('sha256').update(JSON.stringify(canonical(node))
 function expand(block) {
   const result = ts.transform(block, [context => {
     function visit(node) {
+      if (ts.isVariableStatement(node) && node.declarationList.declarations[0]?.name.getText() === 'storageScope') return undefined
+      if (ts.isExpressionStatement(node)) {
+        const expression = node.expression
+        if (ts.isCallExpression(expression) && ts.isIdentifier(expression.expression)
+          && ['setReportStorageIssue', 'setReportDeletionFailed'].includes(expression.expression.text)) return undefined
+        if (ts.isBinaryExpression(expression) && expression.left.getText() === 'storageScopeRef.current'
+          && expression.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken) return undefined
+      }
+      if (ts.isIfStatement(node) && node.expression.getText() === 'isCurrentSession && storageScopeRef.current === storageScope') {
+        if (ts.isExpressionStatement(node.thenStatement) && node.thenStatement.expression.getText() === "setReportStorageIssue('read')") return undefined
+        return ts.factory.updateIfStatement(node, ts.factory.createIdentifier('isCurrentSession'), visit(node.thenStatement), node.elseStatement)
+      }
+      if (ts.isIfStatement(node) && node.expression.getText() === 'storageScopeRef.current === storageScope'
+        && node.thenStatement.getText() === "setReportStorageIssue('save')") return undefined
+      if (ts.isArrowFunction(node) && node.parameters.length === 0 && ts.isBlock(node.body)
+        && node.parent && ts.isCallExpression(node.parent) && ts.isPropertyAccessExpression(node.parent.expression)
+        && node.parent.expression.name.text === 'catch'
+        && node.body.getText().includes("console.error('") && node.body.getText().includes('PDF를 ')) {
+        const errorParameter = ts.factory.createParameterDeclaration(undefined, undefined, 'error', undefined, ts.factory.createKeywordTypeNode(ts.SyntaxKind.UnknownKeyword))
+        return ts.factory.updateArrowFunction(node, node.modifiers, node.typeParameters, [errorParameter], node.type, node.equalsGreaterThanToken, visit(node.body))
+      }
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+        && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === 'console'
+        && node.expression.name.text === 'error' && node.arguments.length === 1
+        && ts.isStringLiteral(node.arguments[0]) && /입지 분석 PDF/.test(node.arguments[0].text)) {
+        return ts.factory.updateCallExpression(node, node.expression, node.typeArguments, [...node.arguments, ts.factory.createIdentifier('error')])
+      }
       if (ts.isIdentifier(node) && node.text === 'userId') return ts.factory.createPropertyAccessExpression(ts.factory.createIdentifier('user'), 'id')
       if (ts.isIdentifier(node) && node.text === 'initialLoadingDelay') return ts.factory.createIdentifier('ASSISTANT_RESPONSE_LOADING_DELAY')
       if (ts.isReturnStatement(node) && node.expression && ts.isCallExpression(node.expression) && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === 'scheduleAnalysisLoading') {
@@ -94,6 +128,10 @@ for (const [name, expected] of Object.entries(baseline.derived)) test(`${name}: 
 const pageFunctions = new Map([...page.statements.filter(node => ts.isFunctionDeclaration(node) && node !== main), ...main.body.statements.filter(ts.isFunctionDeclaration)].map(node => [node.name.text, node]))
 pageFunctions.set('renderSessionItems', sidebar.body.statements.find(node => node.name?.text === 'renderSessionItems'))
 pageFunctions.set('PlusIcon', plusIcon)
+for (const [name, source] of Object.entries({
+  ArrowUpIcon: 'ConsultationComposer', FileIcon: 'ConsultationComposer', ImageIcon: 'ConsultationComposer',
+  StarterPromptIcon: 'ConsultationStart', DownloadIcon: 'ConsultationConversation',
+})) pageFunctions.set(name, viewSources[source].statements.find(node => node.name?.text === name))
 for (const [name, expected] of Object.entries(baseline.functions)) test(`${name}: original page behavior after expanding extracted commands`, () => {
   const declaration = pageFunctions.get(name) ?? animation.get(name) ?? analysisFunctions.get(name) ?? (name === 'handleCategorySelect' ? actions.get('selectCategory') : undefined)
   assert.ok(declaration, name)
@@ -102,13 +140,83 @@ for (const [name, expected] of Object.entries(baseline.functions)) test(`${name}
       .replace('ref={openSessionMenuId === session.id ? openMenuTriggerRef : undefined}', '')
       .replace('requestSessionDeletion(session.id, openMenuTriggerRef.current)', 'requestSessionDeletion(session.id)'),
     ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX).statements[0].body
-    : declaration.body
+    : name === 'renderComposer'
+      ? ts.createSourceFile('original-composer.tsx', `function composer() ${reindent(view('ConsultationComposer').body.getText(), 2)}`,
+        ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX).statements[0].body
+      : declaration.body
+  if (name === 'renderComposer') {
+    const props = jsxProps(declaration.body.statements.find(ts.isReturnStatement).expression.expression)
+    assert.deepEqual(Object.entries(props).map(([key, value]) => [key, value.getText()]),
+      view('ConsultationComposer').parameters[0].name.elements.map(binding => [binding.name.text, binding.name.text]))
+  }
   assert.equal(hash(expand(body)), expected)
 })
 
 // Restore the two extracted view subtrees at their call sites before the
 // original comparison. Check the prop bindings instead of dropping the subtrees.
+function reindent(text, amount) {
+  return text.split('\n').map((line, index) => {
+    if (!index || !line) return line
+    return amount >= 0 ? ' '.repeat(amount) + line : line.slice(-amount)
+  }).join('\n')
+}
+
+function expandLayout(statement) {
+  const layout = statement.expression.expression
+  assert.equal(layout.openingElement.tagName.getText(), 'ConsultingLayout')
+  const { sidebar: sidebarSlot, overlay, feedback, ...props } = jsxProps(layout.openingElement)
+  assert.equal(feedback.expression.tagName.getText(), 'ConsultationStorageFeedback')
+  assert.deepEqual(Object.entries(jsxProps(feedback.expression)).map(([key, value]) => [key, value.getText()]),
+    ['readFailed', 'writeFailed', 'reportStorageIssue', 'reportDeletionFailed'].map(key => [key, key]))
+  assert.deepEqual(Object.entries(props).map(([key, value]) => [key, value.getText()]), [
+    ['isDeletionDialogOpen', 'sessionPendingDeletion !== null'], ['handleLogout', 'handleLogout'],
+    ['isCollectingCategory', 'isCollectingCategory'], ['isTransitioningToConversation', 'isTransitioningToConversation'],
+    ['chatMainRef', 'chatMainRef'], ['pendingPrompt', 'pendingPrompt'], ['hasSubmittedPrompt', 'submittedPrompt !== null'],
+  ])
+  const content = layout.children.find(ts.isJsxExpression)
+  const { condition, whenTrue, whenFalse } = content.expression
+  assert.equal(condition.getText(), 'submittedPrompt')
+  const conversation = whenTrue.expression
+  const start = whenFalse.expression
+  assert.equal(conversation.tagName.getText(), 'ConsultationConversation')
+  assert.equal(start.tagName.getText(), 'ConsultationStart')
+  const conversationProps = jsxProps(conversation)
+  const aliases = { accountEmail: 'user.email', hasAnalysisReport: 'locationAnalysisReport !== null' }
+  for (const group of ['state', 'actions']) {
+    const bindings = declarations(view('ConsultationConversation').body)
+      .find(node => node.initializer?.getText() === group).name.elements
+    assert.deepEqual(conversationProps[group].properties.map(node => [
+      node.name.text, (node.initializer ?? node.name).getText(),
+    ]), bindings.map(node => [node.name.text, aliases[node.name.text] ?? node.name.text]))
+  }
+  assert.equal(conversationProps.conversationMessagesRef.getText(), 'conversationMessagesRef')
+  const startProps = jsxProps(start)
+  for (const prop of ['isTransitioningToConversation', 'handleStarterPromptSelect']) {
+    assert.equal(startProps[prop].getText(), prop)
+  }
+  const messages = reindent(viewReturn('ConsultationConversation').getText(), 8)
+    .replace('{accountEmail}', '{user.email}')
+    .replace(': hasAnalysisReport ?', ': locationAnalysisReport ?')
+    .replace('{composer}', () => `{${reindent(conversationProps.composer.getText(), 6)}}`)
+  const startScreen = reindent(viewReturn('ConsultationStart').getText(), 8)
+    .replace('{composer}', () => `{${reindent(startProps.composer.getText(), 4)}}`)
+  const children = reindent(content.getText(), 4)
+    .replace(reindent(conversation.getText(), 4), () => messages)
+    .replace(reindent(start.getText(), 4), () => startScreen)
+  const markup = viewReturn('ConsultingLayout').getText()
+    .replace('{sidebar}\n', () => `${reindent(sidebarSlot.expression.getText(), -2)}\n`)
+    .replace('{overlay}', () => `{${overlay.getText()}}`)
+    .replace('{children}', () => children)
+    .replace('        {feedback}\n', '')
+    .replace('inert={isDeletionDialogOpen}', 'inert={sessionPendingDeletion !== null}')
+    .replaceAll('={hasSubmittedPrompt}', '={submittedPrompt !== null}')
+  const source = ts.createSourceFile('assembled-home.tsx', `function home() { return (\n    ${markup}\n  ) }`, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  return source.statements[0].body.statements[0]
+}
+
 function expandHomeViews(statement) {
+  statement = expandLayout(statement)
+  const sourceFile = statement.getSourceFile()
   const views = new Map([
     ['ConsultationSidebar', {
       component: sidebar, indent: 2,
@@ -121,27 +229,35 @@ function expandHomeViews(statement) {
     ['ConsultationDeleteDialog', { component: deleteDialog, indent: 4, expressions: {} }],
   ])
   const edits = []
-  const offset = statement.getStart(page)
+  const offset = statement.getStart(sourceFile)
   function visit(node) {
-    if (ts.isJsxSelfClosingElement(node) && views.has(node.tagName.getText(page))) {
-      const name = node.tagName.getText(page)
+    if (ts.isJsxSelfClosingElement(node) && views.has(node.tagName.getText(sourceFile))) {
+      const name = node.tagName.getText(sourceFile)
       const { component, indent, expressions } = views.get(name)
       const bindings = component.parameters[0].name.elements
       assert.deepEqual(node.attributes.properties.map(prop => [
-        prop.name.getText(page), prop.initializer.expression.getText(page),
+        prop.name.getText(sourceFile), prop.initializer.expression.getText(sourceFile),
       ]), bindings.map(({ name, propertyName }) => [
         (propertyName ?? name).getText(), expressions[name.getText()] ?? name.getText(),
       ]))
       const jsx = component.body.statements.find(ts.isReturnStatement).expression.expression
-      const text = jsx.getText().split('\n').map((line, index) => index && line ? ' '.repeat(indent) + line : line).join('\n')
-      edits.push([node.getStart(page) - offset, node.end - offset, text])
+      let markup = jsx.getText()
+      if (component === deleteDialog) {
+        const dialog = jsx.children.find(ts.isJsxElement)
+        const error = dialog.children.find(child => ts.isJsxExpression(child)
+          && ts.isConditionalExpression(child.expression) && child.expression.condition.getText() === 'deletionError')
+        assert.match(error.expression.whenTrue.getText(), /<PanelError role="alert">/)
+        markup = markup.replace(`        ${error.getText()}\n`, '')
+      }
+      const text = markup.split('\n').map((line, index) => index && line ? ' '.repeat(indent) + line : line).join('\n')
+      edits.push([node.getStart(sourceFile) - offset, node.end - offset, text])
       views.delete(name)
     }
     ts.forEachChild(node, visit)
   }
   visit(statement)
   assert.equal(views.size, 0)
-  let expanded = statement.getText(page)
+  let expanded = statement.getText(sourceFile)
   for (const [start, end, text] of edits.reverse()) expanded = expanded.slice(0, start) + text + expanded.slice(end)
   expanded = expanded.replace(/(<\/?)(LogoutButton)(?=[\s>])/g, '$1S.$2')
     .replace('sessionCount === 0', 'sessions.length === 0')
@@ -150,9 +266,8 @@ function expandHomeViews(statement) {
     .replace('<S.Workspace inert={sessionPendingDeletion !== null}>', '<S.Workspace>')
     .replace(' ref={newChatButtonRef}', '')
     .replace('ref={chatMainRef}', '')
-    .replace('tabIndex={-1}', '')
-    .replace('ref={cancelButtonRef}', '')
-    .replace('ref={confirmButtonRef}', '')
+    .replace('ref={dialogRef}', '')
+    .replaceAll('tabIndex={-1}', '')
   const source = ts.createSourceFile('expanded-home.tsx', `function home() { ${expanded} }`, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
   return source.statements[0].body.statements[0]
 }
@@ -169,7 +284,7 @@ test('page JSX and effect order preserve behavior after expanding extracted view
       // PDF restoration moves earlier with the hook. Its asynchronous body,
       // cleanup guard and dependencies must still match the original effect.
       assert.equal(hash(expand(moved[1])), baseline.effects.at(-1))
-      return [moved[0]]
+      return [expand(moved[0])]
     }
     if (call && ts.isCallExpression(call) && call.expression.getText(page) === 'useConsultationIntro') {
       // Expand the hook at its actual page call position. The only extra effect

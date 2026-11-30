@@ -1,5 +1,6 @@
 import styled, { keyframes } from 'styled-components'
 import { appColors } from '../../styles/theme'
+import { PanelError, stepBadgeBase } from '../../styles/consultationUi'
 
 const panelEnter = keyframes`
   from {
@@ -54,15 +55,7 @@ export const SummaryTitle = styled.h3`
 `
 
 export const StepBadge = styled.span`
-  min-height: 26px;
-  display: inline-flex;
-  align-items: center;
-  padding: 5px 9px;
-  border-radius: 999px;
-  background: ${appColors.surfaceLow};
-  color: ${appColors.muted};
-  font-size: 12px;
-  font-weight: 500;
+  ${stepBadgeBase}
 `
 
 export const SummaryForm = styled.form`
@@ -358,10 +351,7 @@ export const ConfirmButton = styled.button`
   }
 `
 
-export const SubmissionError = styled.p`
-  margin: 10px 0 0;
-  color: ${appColors.primary};
-  font-size: 13px;
+export const SubmissionError = styled(PanelError)`
   line-height: 1.5;
 `
 

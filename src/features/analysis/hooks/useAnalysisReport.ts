@@ -40,10 +40,14 @@ export function useAnalysisReport({
     useState<LocationAnalysisReport | null>(null)
   const [analysisProgressStage, setAnalysisProgressStage] =
     useState<AnalysisProgressStage>(null)
+  const [reportStorageIssue, setReportStorageIssue] = useState<'read' | 'save' | null>(null)
+  const [reportDeletionFailed, setReportDeletionFailed] = useState(false)
+  const storageScopeRef = useRef(0)
   const analysisReportRequestRef = useRef<AbortController | null>(null)
   const analysisProgressMessageTimerRef = useRef<number | null>(null)
 
   useEffect(() => () => {
+    storageScopeRef.current += 1
     analysisReportRequestRef.current?.abort()
     if (analysisProgressMessageTimerRef.current !== null) {
       window.clearTimeout(analysisProgressMessageTimerRef.current)
@@ -52,6 +56,7 @@ export function useAnalysisReport({
 
   useEffect(() => {
     let isCurrentSession = true
+    const storageScope = storageScopeRef.current
 
     if (!activeSessionId) {
       return () => {
@@ -61,13 +66,14 @@ export function useAnalysisReport({
 
     void readLocationAnalysisReport(userId, activeSessionId)
       .then((report) => {
-        if (isCurrentSession) {
+        if (isCurrentSession && storageScopeRef.current === storageScope) {
           setLocationAnalysisReport(report)
         }
       })
-      .catch((error: unknown) => {
+      .catch(() => {
+        if (isCurrentSession && storageScopeRef.current === storageScope) setReportStorageIssue('read')
         if (import.meta.env.DEV) {
-          console.error('저장된 입지 분석 PDF를 불러오지 못했습니다.', error)
+          console.error('저장된 입지 분석 PDF를 불러오지 못했습니다.')
         }
       })
 
@@ -88,6 +94,8 @@ export function useAnalysisReport({
   }
 
   function resetAnalysisReportState() {
+    storageScopeRef.current += 1
+    setReportStorageIssue(null)
     setIsSubmittingAnalysisReport(false)
     setAnalysisReportSubmissionError(null)
     setLocationAnalysisReport(null)
@@ -121,6 +129,8 @@ export function useAnalysisReport({
     analysisReportRequestRef.current?.abort()
     clearAnalysisProgressMessageTimer()
     const controller = new AbortController()
+    const storageScope = ++storageScopeRef.current
+    setReportStorageIssue(null)
     analysisReportRequestRef.current = controller
     setIsSubmittingAnalysisReport(true)
     setAnalysisReportSubmissionError(null)
@@ -143,9 +153,10 @@ export function useAnalysisReport({
         setLocationAnalysisReport(report)
         if (activeSessionId) {
           void saveLocationAnalysisReport(userId, activeSessionId, report).catch(
-            (error: unknown) => {
+            () => {
+              if (storageScopeRef.current === storageScope) setReportStorageIssue('save')
               if (import.meta.env.DEV) {
-                console.error('입지 분석 PDF를 저장하지 못했습니다.', error)
+                console.error('입지 분석 PDF를 저장하지 못했습니다.')
               }
             },
           )
@@ -155,7 +166,7 @@ export function useAnalysisReport({
       if (!controller.signal.aborted) {
         clearAnalysisProgressMessageTimer()
         if (import.meta.env.DEV) {
-          console.error('입지 분석 PDF 요청에 실패했습니다.', error)
+          console.error('입지 분석 PDF 요청에 실패했습니다.')
         }
 
         setAnalysisReportSubmissionError(locationAnalysisReportErrorMessage(error as ApiError))
@@ -172,8 +183,9 @@ export function useAnalysisReport({
 
   function deleteReport(sessionId: string) {
     void deleteLocationAnalysisReport(userId, sessionId).catch(
-      (error: unknown) => {
-        if (import.meta.env.DEV) console.error('입지 분석 PDF를 삭제하지 못했습니다.', error)
+      () => {
+        setReportDeletionFailed(true)
+        if (import.meta.env.DEV) console.error('입지 분석 PDF를 삭제하지 못했습니다.')
       },
     )
   }
@@ -195,6 +207,7 @@ export function useAnalysisReport({
 
   return {
     isSubmittingAnalysisReport, analysisReportSubmissionError, locationAnalysisReport,
+    reportStorageIssue, reportDeletionFailed,
     analysisProgressStage, cancelAnalysisReport, clearAnalysisProgressMessageTimer,
     resetAnalysisReportState, clearAnalysisReportError, scheduleAnalysisLoading,
     submitAnalysisReport, deleteReport, downloadAnalysisReport,

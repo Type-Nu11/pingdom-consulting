@@ -44,7 +44,7 @@ test('report hook uses existing API/storage without owning inputs, consent or co
   assert.deepEqual(submit.parameters.map(node => node.name.text), ['buildRequest', 'confirmSummary', 'clearSummaryConfirmation'])
 })
 
-function originalHomeStyles(path) {
+function originalHomeStyles() {
   const read = name => readFileSync(new URL(`src/pages/home/${name}`, root), 'utf8')
   const body = (name, first) => {
     const content = read(name)
@@ -62,14 +62,24 @@ function originalHomeStyles(path) {
   const moved = sidebar.slice(0, brand) + controls.slice(0, icon) + sidebar.slice(brand, newChat)
     + controls.slice(icon + 'export '.length) + sidebar.slice(newChat)
     + body('ConsultationDeleteDialog.styles.ts', 'export const DeleteDialogBackdrop')
-  return readFileSync(new URL(path, root), 'utf8')
-    .replace("import { iconStroke } from './ConsultationControls.styles'\n", '')
-    .replace('export const Workspace', `${moved}export const Workspace`)
+  const order = JSON.parse(readFileSync(new URL('./fixtures/consultation-style-order.json', import.meta.url), 'utf8'))
+  const declarations = new Map()
+  for (const name of ['ConsultingLayout', 'ConsultationStart', 'ConsultationConversation', 'ConsultationComposer']) {
+    const source = parse(`src/pages/home/${name}.styles.ts`)
+    for (const node of source.statements.filter(ts.isVariableStatement)) {
+      const id = node.declarationList.declarations[0].name.text
+      assert.ok(!declarations.has(id), id)
+      declarations.set(id, node.getText(source))
+    }
+  }
+  assert.deepEqual([...declarations.keys()].sort(), [...order].sort())
+  return "import styled, { keyframes } from 'styled-components'\nimport { appColors } from '../../styles/theme'\n\n"
+    + order.map(name => (name === 'Workspace' ? moved : '') + declarations.get(name)).join('\n\n') + '\n'
 }
 
 test('API, PDF storage schema/key and reassembled page styling match the original bytes', () => {
   for (const [path, expected] of Object.entries(baseline.files)) {
-    const actual = path === 'src/pages/home/AiHomePage.styles.ts' ? originalHomeStyles(path) : readFileSync(new URL(path, root))
+    const actual = path === 'src/pages/home/AiHomePage.styles.ts' ? originalHomeStyles() : readFileSync(new URL(path, root))
     assert.equal(digest(actual), expected, path)
   }
 })

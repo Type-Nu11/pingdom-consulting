@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
+import { useDialogKeyboard } from '../../shared/ui/useDialogKeyboard'
 import type { LocationSelection } from '../../features/location/location.types'
 import type { OperatingHours } from '../../features/consultation/model/operatingHours.types'
 import type { TargetCustomerSelection } from '../../features/consultation/model/targetCustomerOptions'
@@ -52,6 +53,32 @@ export default function ConsultationSummaryPanel({
   const [draftCustomCategory, setDraftCustomCategory] = useState('')
   const [isEmailDialogOpen, setIsEmailDialogOpen] = useState(false)
   const [hasPrivacyConsent, setHasPrivacyConsent] = useState(false)
+  const emailDialogRef = useRef<HTMLElement>(null)
+  const reportButtonRef = useRef<HTMLButtonElement>(null)
+  const summaryPanelRef = useRef<HTMLElement>(null)
+  const restoreReportFocus = useRef(false)
+  const closeEmailDialog = () => setIsEmailDialogOpen(false)
+  useDialogKeyboard(isEmailDialogOpen, emailDialogRef, closeEmailDialog)
+
+  useLayoutEffect(() => {
+    if (!isEmailDialogOpen) {
+      if (restoreReportFocus.current) {
+        restoreReportFocus.current = false
+        const trigger = reportButtonRef.current
+        const target = trigger?.disabled ? summaryPanelRef.current : trigger
+        target?.focus({ preventScroll: true })
+      }
+      return
+    }
+    const background = document.getElementById('root')
+    const wasInert = background?.inert
+    restoreReportFocus.current = true
+    // The email dialog is portaled outside the application root.
+    if (background) background.inert = true
+    return () => {
+      if (background) background.inert = wasInert ?? false
+    }
+  }, [isEmailDialogOpen])
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -94,7 +121,7 @@ export default function ConsultationSummaryPanel({
   }
 
   return (
-    <S.SummaryPanel data-confirmed={isConfirmed}>
+    <S.SummaryPanel data-confirmed={isConfirmed} ref={summaryPanelRef} tabIndex={-1}>
       <S.SummaryHeader>
         <S.SummaryTitle>상담 정보 확인</S.SummaryTitle>
         <S.StepBadge>5단계</S.StepBadge>
@@ -266,6 +293,7 @@ export default function ConsultationSummaryPanel({
         </S.AdditionalField>
 
         <S.ConfirmButton
+          ref={reportButtonRef}
           type="submit"
           disabled={isConfirmed || editingField !== null || isSubmitting}
         >
@@ -282,6 +310,8 @@ export default function ConsultationSummaryPanel({
         ? createPortal(
             <S.EmailDialogOverlay>
               <S.EmailDialog
+                ref={emailDialogRef}
+                tabIndex={-1}
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="report-email-dialog-title"
@@ -327,7 +357,7 @@ export default function ConsultationSummaryPanel({
                   <S.EmailDialogActions>
                     <S.CancelButton
                       type="button"
-                      onClick={() => setIsEmailDialogOpen(false)}
+                      onClick={closeEmailDialog}
                     >
                       취소
                     </S.CancelButton>
