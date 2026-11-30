@@ -44,6 +44,32 @@ test('report hook uses existing API/storage without owning inputs, consent or co
   assert.deepEqual(submit.parameters.map(node => node.name.text), ['buildRequest', 'confirmSummary', 'clearSummaryConfirmation'])
 })
 
-test('API, PDF storage schema/key and page styling remain byte-for-byte unchanged', () => {
-  for (const [path, expected] of Object.entries(baseline.files)) assert.equal(digest(readFileSync(new URL(path, root))), expected, path)
+function originalHomeStyles(path) {
+  const read = name => readFileSync(new URL(`src/pages/home/${name}`, root), 'utf8')
+  const body = (name, first) => {
+    const content = read(name)
+    const start = content.indexOf(first)
+    assert.ok(start >= 0, first)
+    return content.slice(start).trimEnd() + '\n\n'
+  }
+  const sidebar = body('ConsultationSidebar.styles.ts', 'export const Sidebar =')
+  const brand = sidebar.indexOf('export const BrandLogo')
+  const newChat = sidebar.indexOf('export const NewChatButton')
+  assert.ok(brand > 0 && newChat > brand)
+  const controls = body('ConsultationControls.styles.ts', 'export const LogoutButton')
+  const icon = controls.indexOf('export const iconStroke')
+  assert.ok(icon > 0)
+  const moved = sidebar.slice(0, brand) + controls.slice(0, icon) + sidebar.slice(brand, newChat)
+    + controls.slice(icon + 'export '.length) + sidebar.slice(newChat)
+    + body('ConsultationDeleteDialog.styles.ts', 'export const DeleteDialogBackdrop')
+  return readFileSync(new URL(path, root), 'utf8')
+    .replace("import { iconStroke } from './ConsultationControls.styles'\n", '')
+    .replace('export const Workspace', `${moved}export const Workspace`)
+}
+
+test('API, PDF storage schema/key and reassembled page styling match the original bytes', () => {
+  for (const [path, expected] of Object.entries(baseline.files)) {
+    const actual = path === 'src/pages/home/AiHomePage.styles.ts' ? originalHomeStyles(path) : readFileSync(new URL(path, root))
+    assert.equal(digest(actual), expected, path)
+  }
 })

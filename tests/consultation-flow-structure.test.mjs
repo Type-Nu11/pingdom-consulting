@@ -8,6 +8,9 @@ const root = new URL('../', import.meta.url)
 const baseline = JSON.parse(readFileSync(new URL('./fixtures/consultation-flow-structure-baseline.json', import.meta.url), 'utf8'))
 const parse = file => ts.createSourceFile(file, readFileSync(new URL(file, root), 'utf8'), ts.ScriptTarget.Latest, true, file.endsWith('tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
 const page = parse('src/pages/home/AiHomePage.tsx')
+const sidebar = parse('src/pages/home/ConsultationSidebar.tsx').statements.find(node => node.name?.text === 'ConsultationSidebar')
+const deleteDialog = parse('src/pages/home/ConsultationDeleteDialog.tsx').statements.find(node => node.name?.text === 'ConsultationDeleteDialog')
+const plusIcon = parse('src/pages/home/PlusIcon.tsx').statements.find(node => node.name?.text === 'PlusIcon')
 const flow = parse('src/features/consultation/hooks/useConsultationFlow.ts')
 const intro = parse('src/features/consultation/hooks/useConsultationIntro.ts')
 const introHook = intro.statements.find(node => node.name?.text === 'useConsultationIntro')
@@ -89,14 +92,73 @@ for (const [name, expected] of Object.entries(baseline.derived)) test(`${name}: 
 })
 
 const pageFunctions = new Map([...page.statements.filter(node => ts.isFunctionDeclaration(node) && node !== main), ...main.body.statements.filter(ts.isFunctionDeclaration)].map(node => [node.name.text, node]))
+pageFunctions.set('renderSessionItems', sidebar.body.statements.find(node => node.name?.text === 'renderSessionItems'))
+pageFunctions.set('PlusIcon', plusIcon)
 for (const [name, expected] of Object.entries(baseline.functions)) test(`${name}: original page behavior after expanding extracted commands`, () => {
   const declaration = pageFunctions.get(name) ?? animation.get(name) ?? analysisFunctions.get(name) ?? (name === 'handleCategorySelect' ? actions.get('selectCategory') : undefined)
   assert.ok(declaration, name)
-  assert.equal(hash(expand(declaration.body)), expected)
+  const body = name === 'renderSessionItems'
+    ? ts.createSourceFile('original-history-rows.tsx', declaration.getText()
+      .replace('ref={openSessionMenuId === session.id ? openMenuTriggerRef : undefined}', '')
+      .replace('requestSessionDeletion(session.id, openMenuTriggerRef.current)', 'requestSessionDeletion(session.id)'),
+    ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX).statements[0].body
+    : declaration.body
+  assert.equal(hash(expand(body)), expected)
 })
 
-test('page JSX and effect order preserve behavior after expanding extracted effects', () => {
-  assert.equal(hash(main.body.statements.find(ts.isReturnStatement)), baseline.jsx)
+// Restore the two extracted view subtrees at their call sites before the
+// original comparison. Check the prop bindings instead of dropping the subtrees.
+function expandHomeViews(statement) {
+  const views = new Map([
+    ['ConsultationSidebar', {
+      component: sidebar, indent: 2,
+      expressions: {
+        sessionCount: 'sessions.length',
+        requestSessionDeletion: 'openSessionDeletion',
+        isDeletionDialogOpen: 'sessionPendingDeletion !== null',
+      },
+    }],
+    ['ConsultationDeleteDialog', { component: deleteDialog, indent: 4, expressions: {} }],
+  ])
+  const edits = []
+  const offset = statement.getStart(page)
+  function visit(node) {
+    if (ts.isJsxSelfClosingElement(node) && views.has(node.tagName.getText(page))) {
+      const name = node.tagName.getText(page)
+      const { component, indent, expressions } = views.get(name)
+      const bindings = component.parameters[0].name.elements
+      assert.deepEqual(node.attributes.properties.map(prop => [
+        prop.name.getText(page), prop.initializer.expression.getText(page),
+      ]), bindings.map(({ name, propertyName }) => [
+        (propertyName ?? name).getText(), expressions[name.getText()] ?? name.getText(),
+      ]))
+      const jsx = component.body.statements.find(ts.isReturnStatement).expression.expression
+      const text = jsx.getText().split('\n').map((line, index) => index && line ? ' '.repeat(indent) + line : line).join('\n')
+      edits.push([node.getStart(page) - offset, node.end - offset, text])
+      views.delete(name)
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(statement)
+  assert.equal(views.size, 0)
+  let expanded = statement.getText(page)
+  for (const [start, end, text] of edits.reverse()) expanded = expanded.slice(0, start) + text + expanded.slice(end)
+  expanded = expanded.replace(/(<\/?)(LogoutButton)(?=[\s>])/g, '$1S.$2')
+    .replace('sessionCount === 0', 'sessions.length === 0')
+    // The delete dialog intentionally adds focus refs and blocks the background.
+    .replace('<S.Sidebar inert={isDeletionDialogOpen}>', '<S.Sidebar>')
+    .replace('<S.Workspace inert={sessionPendingDeletion !== null}>', '<S.Workspace>')
+    .replace(' ref={newChatButtonRef}', '')
+    .replace('ref={chatMainRef}', '')
+    .replace('tabIndex={-1}', '')
+    .replace('ref={cancelButtonRef}', '')
+    .replace('ref={confirmButtonRef}', '')
+  const source = ts.createSourceFile('expanded-home.tsx', `function home() { ${expanded} }`, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  return source.statements[0].body.statements[0]
+}
+
+test('page JSX and effect order preserve behavior after expanding extracted views and effects', () => {
+  assert.equal(hash(expandHomeViews(main.body.statements.find(ts.isReturnStatement))), baseline.jsx)
   const effects = main.body.statements.flatMap(node => {
     const call = ts.isVariableStatement(node) ? node.declarationList.declarations[0]?.initializer : undefined
     if (call && ts.isCallExpression(call) && call.expression.getText(page) === 'useAnalysisReport') {
@@ -120,6 +182,11 @@ test('page JSX and effect order preserve behavior after expanding extracted effe
       })
     }
     if (ts.isExpressionStatement(node) && ts.isCallExpression(node.expression) && ['useEffect', 'useLayoutEffect'].includes(node.expression.expression.getText(page))) {
+      const [effectBody, dependencies] = node.expression.arguments
+      if (ts.isFunctionExpression(effectBody) && effectBody.name?.text === 'restoreDeletionFocus') {
+        assert.equal(dependencies.getText(page), '[sessionPendingDeletion]')
+        return [] // The new focus-return effect is covered by the browser flow.
+      }
       if (node.getText(page).includes('scheduleAnalysisLoading()')) {
         const effect = node.expression
         assert.deepEqual(effect.arguments[1].elements.map(item => item.getText(page)), ['analysisProgressStage', 'analysisProgressTypewriter.isComplete', 'scheduleAnalysisLoading'])
