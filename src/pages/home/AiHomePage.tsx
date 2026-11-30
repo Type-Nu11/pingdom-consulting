@@ -25,16 +25,17 @@ import {
   STORE_CATEGORY_LABELS,
 } from '../../features/consultation/model/consultationOptions'
 import type { ConsultationSession } from '../../features/consultation/model/consultation.types'
-import {
-  formatSessionPreview,
-  formatTargetCustomerGroup,
-} from '../../features/consultation/model/consultationHistory'
+import { formatTargetCustomerGroup } from '../../features/consultation/model/consultationHistory'
 import { useConsultationHistory } from '../../features/consultation/hooks/useConsultationHistory'
 import { useConsultationFlow } from '../../features/consultation/hooks/useConsultationFlow'
 import { useConsultationIntro } from '../../features/consultation/hooks/useConsultationIntro'
 import { useTypewriter } from '../../features/consultation/hooks/useTypewriter'
 import { useCategorySequence } from '../../features/consultation/hooks/useCategorySequence'
 import { useConversationTransition } from '../../features/consultation/hooks/useConversationTransition'
+import { ConsultationSidebar } from './ConsultationSidebar'
+import { ConsultationDeleteDialog } from './ConsultationDeleteDialog'
+import { LogoutButton } from './ConsultationControls.styles'
+import { PlusIcon } from './PlusIcon'
 import * as S from './AiHomePage.styles'
 
 const CATEGORY_CONFIRM_INDEX = 4 + STORE_CATEGORIES.length
@@ -76,14 +77,6 @@ function StarterPromptIcon({ index }: { index: number }) {
       <circle cx="12" cy="12" r="8" />
       <circle cx="12" cy="12" r="3" />
       <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
-    </svg>
-  )
-}
-
-function PlusIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 5v14M5 12h14" />
     </svg>
   )
 }
@@ -610,128 +603,35 @@ function AiHomePage({ user }: { user: AuthSession['user'] }) {
     )
   }
 
-  function renderSessionItems(sessionItems: ConsultationSession[]) {
-    return sessionItems.map((session) => (
-      <S.HistoryItem key={session.id} data-active={session.id === activeSessionId}>
-        {editingSessionId === session.id ? (
-          <S.HistoryRenameForm onSubmit={(event) => { event.preventDefault(); submitSessionRename() }}>
-            <S.HistoryRenameInput
-              value={editingSessionTitle}
-              onChange={(event) =>
-                setEditingSessionTitle(event.currentTarget.value)
-              }
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') {
-                  cancelSessionRename()
-                }
-              }}
-              maxLength={60}
-              autoFocus
-              aria-label="세션 이름 변경"
-            />
-          </S.HistoryRenameForm>
-        ) : (
-          <S.HistorySelectButton
-            type="button"
-            aria-current={session.id === activeSessionId ? 'page' : undefined}
-            onClick={() => handleSessionSelect(session)}
-          >
-            <S.HistoryTitle>{formatSessionPreview(session.title)}</S.HistoryTitle>
-          </S.HistorySelectButton>
-        )}
-
-        {editingSessionId !== session.id ? (
-          <S.HistoryActions>
-            <S.HistoryMenuToggle
-              type="button"
-              aria-label={`${session.title} 메뉴`}
-              aria-haspopup="menu"
-              aria-expanded={openSessionMenuId === session.id}
-              onClick={(event) => { event.stopPropagation(); toggleSessionMenu(session.id) }}
-            >
-              ⋮
-            </S.HistoryMenuToggle>
-
-            {openSessionMenuId === session.id ? (
-              <S.HistoryMenu role="menu">
-                <S.HistoryMenuItem
-                  type="button"
-                  role="menuitem"
-                  onClick={(event) => { event.stopPropagation(); startSessionRename(session) }}
-                >
-                  이름 변경
-                </S.HistoryMenuItem>
-                <S.HistoryMenuItem
-                  type="button"
-                  role="menuitem"
-                  onClick={(event) => { event.stopPropagation(); pinSession(session.id) }}
-                >
-                  {session.isPinned ? '고정 해제' : '고정하기'}
-                </S.HistoryMenuItem>
-                <S.HistoryMenuItem
-                  type="button"
-                  role="menuitem"
-                  data-danger="true"
-                  onClick={(event) => { event.stopPropagation(); requestSessionDeletion(session.id) }}
-                >
-                  삭제
-                </S.HistoryMenuItem>
-              </S.HistoryMenu>
-            ) : null}
-          </S.HistoryActions>
-        ) : null}
-      </S.HistoryItem>
-    ))
-  }
-
   return (
     <S.PageShell>
-      <S.Sidebar>
-        <S.SidebarHeader>
-          <S.BrandLogo src="/pingdom-logo.png" alt="Pingdom" />
-        </S.SidebarHeader>
-
-        <S.NewChatButton type="button" onClick={startNewConsultation}>
-          <PlusIcon />
-          새 상담
-        </S.NewChatButton>
-
-        {pinnedSessions.length > 0 ? (
-          <S.PinnedSection>
-            <S.PinnedLabel>고정됨</S.PinnedLabel>
-            <S.HistoryList aria-label="고정된 채팅 목록">
-              {renderSessionItems(pinnedSessions)}
-            </S.HistoryList>
-          </S.PinnedSection>
-        ) : null}
-
-        <S.SidebarContent>
-          <S.SidebarLabel>채팅</S.SidebarLabel>
-          {sessions.length === 0 ? (
-            <S.EmptyHistory>아직 저장된 채팅이 없습니다.</S.EmptyHistory>
-          ) : unpinnedSessions.length > 0 ? (
-            <S.HistoryList aria-label="저장된 상담 목록">
-              {renderSessionItems(unpinnedSessions)}
-            </S.HistoryList>
-          ) : null}
-        </S.SidebarContent>
-        <S.AccountPanel>
-          <S.AccountInfo>
-            <strong>{user.username}</strong>
-            <span>{user.email}</span>
-          </S.AccountInfo>
-          <S.LogoutButton type="button" onClick={handleLogout}>
-            로그아웃
-          </S.LogoutButton>
-        </S.AccountPanel>
-      </S.Sidebar>
+      <ConsultationSidebar
+        user={user}
+        sessionCount={sessions.length}
+        activeSessionId={activeSessionId}
+        pinnedSessions={pinnedSessions}
+        unpinnedSessions={unpinnedSessions}
+        openSessionMenuId={openSessionMenuId}
+        editingSessionId={editingSessionId}
+        editingSessionTitle={editingSessionTitle}
+        setEditingSessionTitle={setEditingSessionTitle}
+        startNewConsultation={startNewConsultation}
+        handleSessionSelect={handleSessionSelect}
+        toggleSessionMenu={toggleSessionMenu}
+        startSessionRename={startSessionRename}
+        cancelSessionRename={cancelSessionRename}
+        submitSessionRename={submitSessionRename}
+        pinSession={pinSession}
+        requestSessionDeletion={requestSessionDeletion}
+        handleLogout={handleLogout}
+      />
 
       <S.Workspace>
         <S.TopBar>
           <S.MobileBrandLogo src="/pingdom-logo.png" alt="Pingdom" />
-          <S.LogoutButton type="button" onClick={handleLogout}>
+          <LogoutButton type="button" onClick={handleLogout}>
             로그아웃
-          </S.LogoutButton>
+          </LogoutButton>
         </S.TopBar>
 
         <S.ChatMain
@@ -1229,44 +1129,11 @@ function AiHomePage({ user }: { user: AuthSession['user'] }) {
       </S.Workspace>
 
       {sessionPendingDeletion ? (
-        <S.DeleteDialogBackdrop
-          role="presentation"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) {
-              cancelSessionDeletion()
-            }
-          }}
-        >
-          <S.DeleteDialog
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-session-title"
-            aria-describedby="delete-session-description"
-          >
-            <S.DeleteDialogTitle id="delete-session-title">
-              채팅을 삭제할까요?
-            </S.DeleteDialogTitle>
-            <S.DeleteDialogDescription id="delete-session-description">
-              “{sessionPendingDeletion.title}” 대화와 저장된 정보가 삭제됩니다.
-            </S.DeleteDialogDescription>
-            <S.DeleteDialogActions>
-              <S.DeleteDialogButton
-                type="button"
-                onClick={() => cancelSessionDeletion()}
-                autoFocus
-              >
-                취소
-              </S.DeleteDialogButton>
-              <S.DeleteDialogButton
-                type="button"
-                data-danger="true"
-                onClick={handleSessionDeleteConfirm}
-              >
-                삭제
-              </S.DeleteDialogButton>
-            </S.DeleteDialogActions>
-          </S.DeleteDialog>
-        </S.DeleteDialogBackdrop>
+        <ConsultationDeleteDialog
+          session={sessionPendingDeletion}
+          onCancel={cancelSessionDeletion}
+          onConfirm={handleSessionDeleteConfirm}
+        />
       ) : null}
     </S.PageShell>
   )
