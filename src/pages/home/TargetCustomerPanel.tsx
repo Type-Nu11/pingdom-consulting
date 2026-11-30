@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { StageHeader, StageTitle, StageBadge, StageForm, StageConfirmButton } from '../../styles/consultationUi'
 import * as S from './TargetCustomerPanel.styles'
 import {
   AGE_GROUPS,
@@ -41,12 +42,12 @@ export default function TargetCustomerPanel({
 
   return (
     <S.TargetCustomerPanel data-confirmed={isConfirmed}>
-      <S.TargetCustomerPanelHeader>
-        <S.TargetCustomerPanelTitle>주요 고객층</S.TargetCustomerPanelTitle>
-        <S.StepBadge>3단계</S.StepBadge>
-      </S.TargetCustomerPanelHeader>
+      <StageHeader>
+        <StageTitle>주요 고객층</StageTitle>
+        <StageBadge>3단계</StageBadge>
+      </StageHeader>
 
-      <S.TargetCustomerForm onSubmit={handleSubmit}>
+      <StageForm onSubmit={handleSubmit}>
         <S.TargetCustomerQuestion>
           주요 고객층의 조건을 설정해 주세요.
         </S.TargetCustomerQuestion>
@@ -110,15 +111,15 @@ export default function TargetCustomerPanel({
           </S.TargetCustomerCard>
         </S.TargetCustomerGrid>
 
-        <S.TargetCustomerConfirmButton
+        <StageConfirmButton
           type="submit"
           disabled={
             selectedAgeGroups.length === 0 || !selectedNationality || isConfirmed
           }
         >
           {isConfirmed ? '고객층 선택 완료' : '이 고객층으로 선택'}
-        </S.TargetCustomerConfirmButton>
-      </S.TargetCustomerForm>
+        </StageConfirmButton>
+      </StageForm>
     </S.TargetCustomerPanel>
   )
 }

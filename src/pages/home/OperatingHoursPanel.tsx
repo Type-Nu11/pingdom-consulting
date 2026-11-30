@@ -5,6 +5,7 @@ import {
   type OperatingHours,
 } from '../../features/consultation/model/operatingHours.types'
 import { OPERATING_TIME_OPTIONS } from '../../features/consultation/model/operatingHoursOptions'
+import { StageHeader, StageTitle, StageBadge, StageForm, StageConfirmButton, PanelError } from '../../styles/consultationUi'
 import * as S from './OperatingHoursPanel.styles'
 
 type OperatingHoursPanelProps = {
@@ -58,12 +59,12 @@ export default function OperatingHoursPanel({
 
   return (
     <S.OperatingHoursPanel data-confirmed={isConfirmed}>
-      <S.OperatingHoursPanelHeader>
-        <S.OperatingHoursPanelTitle>주요 운영 시간대</S.OperatingHoursPanelTitle>
-        <S.StepBadge>4단계</S.StepBadge>
-      </S.OperatingHoursPanelHeader>
+      <StageHeader>
+        <StageTitle>주요 운영 시간대</StageTitle>
+        <StageBadge>4단계</StageBadge>
+      </StageHeader>
 
-      <S.OperatingHoursForm onSubmit={handleSubmit}>
+      <StageForm onSubmit={handleSubmit}>
         <S.OperatingHoursQuestion>
           언제부터 언제까지 운영할 계획인가요?
         </S.OperatingHoursQuestion>
@@ -158,18 +159,18 @@ export default function OperatingHoursPanel({
         ) : null}
 
         {hasInvalidTimeRange ? (
-          <S.TimeRangeError role="alert">
+          <PanelError role="alert">
             종료 시간은 시작 시간보다 늦어야 합니다.
-          </S.TimeRangeError>
+          </PanelError>
         ) : null}
 
-        <S.OperatingHoursConfirmButton
+        <StageConfirmButton
           type="submit"
           disabled={!startTime || !endTime || hasInvalidTimeRange || isConfirmed}
         >
           {isConfirmed ? '운영 시간 선택 완료' : '이 시간대로 선택'}
-        </S.OperatingHoursConfirmButton>
-      </S.OperatingHoursForm>
+        </StageConfirmButton>
+      </StageForm>
     </S.OperatingHoursPanel>
   )
 }

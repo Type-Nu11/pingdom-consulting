@@ -227,9 +227,8 @@ function expandHomeViews(statement) {
     .replace('<S.Workspace inert={sessionPendingDeletion !== null}>', '<S.Workspace>')
     .replace(' ref={newChatButtonRef}', '')
     .replace('ref={chatMainRef}', '')
-    .replace('tabIndex={-1}', '')
-    .replace('ref={cancelButtonRef}', '')
-    .replace('ref={confirmButtonRef}', '')
+    .replace('ref={dialogRef}', '')
+    .replaceAll('tabIndex={-1}', '')
   const source = ts.createSourceFile('expanded-home.tsx', `function home() { ${expanded} }`, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
   return source.statements[0].body.statements[0]
 }
