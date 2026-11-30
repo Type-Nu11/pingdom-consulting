@@ -241,7 +241,15 @@ function expandHomeViews(statement) {
         (propertyName ?? name).getText(), expressions[name.getText()] ?? name.getText(),
       ]))
       const jsx = component.body.statements.find(ts.isReturnStatement).expression.expression
-      const text = jsx.getText().split('\n').map((line, index) => index && line ? ' '.repeat(indent) + line : line).join('\n')
+      let markup = jsx.getText()
+      if (component === deleteDialog) {
+        const dialog = jsx.children.find(ts.isJsxElement)
+        const error = dialog.children.find(child => ts.isJsxExpression(child)
+          && ts.isConditionalExpression(child.expression) && child.expression.condition.getText() === 'deletionError')
+        assert.match(error.expression.whenTrue.getText(), /<PanelError role="alert">/)
+        markup = markup.replace(`        ${error.getText()}\n`, '')
+      }
+      const text = markup.split('\n').map((line, index) => index && line ? ' '.repeat(indent) + line : line).join('\n')
       edits.push([node.getStart(sourceFile) - offset, node.end - offset, text])
       views.delete(name)
     }

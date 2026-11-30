@@ -26,6 +26,7 @@ function AccountHistory({ userId, switchAccount }) {
       userId, sessions: history.sessions, active: history.activeSessionId, draft,
       menu: history.openSessionMenuId, editing: history.editingSessionId, title: history.editingSessionTitle,
       pendingDeletion: history.sessionPendingDeletion?.id ?? null,
+      deletionError: history.deletionError,
       actions: {
         begin: history.beginSession, new: history.startNewConsultation,
         select: id => history.selectSession(history.sessions.find(session => session.id === id)),

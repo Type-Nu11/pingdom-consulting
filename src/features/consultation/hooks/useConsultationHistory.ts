@@ -28,6 +28,7 @@ export function useConsultationHistory({ userId, draft, onRestore, onReset, onDe
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null)
   const [editingSessionTitle, setEditingSessionTitle] = useState('')
   const [sessionPendingDeletion, setSessionPendingDeletion] = useState<ConsultationSession | null>(null)
+  const [deletionError, setDeletionError] = useState<'read' | 'write' | null>(null)
   const {
     pendingPrompt, submittedPrompt, assistantMessage, selectedCategory, confirmedCategory,
     customCategory, confirmedCustomCategory, confirmedLocation, confirmedTargetCustomer,
@@ -66,13 +67,15 @@ export function useConsultationHistory({ userId, draft, onRestore, onReset, onDe
     readFailed, submittedPrompt, userId,
   ])
 
-  function saveSessions(nextSessions: ConsultationSession[], nextActiveSessionId = activeSessionId) {
+  function replaceSessions(nextSessions: ConsultationSession[]) {
+    sessionsRef.current = nextSessions
+    setSessions(nextSessions)
+  }
+
+  function saveSessions(nextSessions: ConsultationSession[]) {
     const sorted = sortSessions(nextSessions)
-    sessionsRef.current = sorted
-    setSessions(sorted)
-    const saved = !readFailed && writeConsultationHistory({ activeSessionId: nextActiveSessionId, sessions: sorted }, userId)
-    if (!readFailed) setWriteFailed(!saved)
-    return saved
+    replaceSessions(sorted)
+    if (!readFailed) setWriteFailed(!writeConsultationHistory({ activeSessionId, sessions: sorted }, userId))
   }
 
   function beginSession() {
@@ -119,20 +122,36 @@ export function useConsultationHistory({ userId, draft, onRestore, onReset, onDe
   }
 
   function requestSessionDeletion(sessionId: string) {
+    setDeletionError(null)
     setSessionPendingDeletion(sessionsRef.current.find(session => session.id === sessionId) ?? null)
     setOpenSessionMenuId(null)
   }
 
   function cancelSessionDeletion() {
+    setDeletionError(null)
     setSessionPendingDeletion(null)
   }
 
   function confirmSessionDeletion() {
     if (!sessionPendingDeletion) return
-    const isActive = activeSessionId === sessionPendingDeletion.id
-    const saved = saveSessions(sessionsRef.current.filter(session => session.id !== sessionPendingDeletion.id), isActive ? null : activeSessionId)
-    if (saved) onDeleteReport(sessionPendingDeletion.id)
-    setSessionPendingDeletion(null)
+    if (readFailed) {
+      setDeletionError('read')
+      return
+    }
+
+    const { id } = sessionPendingDeletion
+    const isActive = activeSessionId === id
+    const nextSessions = sortSessions(sessionsRef.current.filter(session => session.id !== id))
+    // Only remove the session from memory after the matching history write succeeds.
+    if (!writeConsultationHistory({ activeSessionId: isActive ? null : activeSessionId, sessions: nextSessions }, userId)) {
+      setDeletionError('write')
+      return
+    }
+
+    replaceSessions(nextSessions)
+    setWriteFailed(false)
+    onDeleteReport(id)
+    cancelSessionDeletion()
     if (isActive) startNewConsultation()
   }
 
@@ -140,7 +159,7 @@ export function useConsultationHistory({ userId, draft, onRestore, onReset, onDe
     sessions, activeSessionId, readFailed, writeFailed,
     pinnedSessions: sessions.filter(session => session.isPinned),
     unpinnedSessions: sessions.filter(session => !session.isPinned),
-    openSessionMenuId, editingSessionId, editingSessionTitle, setEditingSessionTitle, sessionPendingDeletion,
+    openSessionMenuId, editingSessionId, editingSessionTitle, setEditingSessionTitle, sessionPendingDeletion, deletionError,
     beginSession, startNewConsultation, selectSession, toggleSessionMenu, startSessionRename,
     cancelSessionRename, submitSessionRename, pinSession, requestSessionDeletion,
     cancelSessionDeletion, confirmSessionDeletion,

@@ -62,7 +62,7 @@ function AiHomePage({ user }: { user: AuthSession['user'] }) {
 
   const {
     sessions, activeSessionId, pinnedSessions, unpinnedSessions, openSessionMenuId, readFailed, writeFailed,
-    editingSessionId, editingSessionTitle, setEditingSessionTitle, sessionPendingDeletion,
+    editingSessionId, editingSessionTitle, setEditingSessionTitle, sessionPendingDeletion, deletionError,
     beginSession, startNewConsultation, selectSession: handleSessionSelect, toggleSessionMenu,
     startSessionRename, cancelSessionRename, submitSessionRename, pinSession, requestSessionDeletion,
     cancelSessionDeletion, confirmSessionDeletion: handleSessionDeleteConfirm,
@@ -491,6 +491,7 @@ function AiHomePage({ user }: { user: AuthSession['user'] }) {
       overlay={sessionPendingDeletion ? (
         <ConsultationDeleteDialog
           session={sessionPendingDeletion}
+          deletionError={deletionError}
           onCancel={cancelSessionDeletion}
           onConfirm={handleSessionDeleteConfirm}
         />

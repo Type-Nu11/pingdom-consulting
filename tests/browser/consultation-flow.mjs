@@ -322,6 +322,7 @@ try {
   const deleteDialog = page.getByRole('dialog', { name: '채팅을 삭제할까요?', exact: true })
   const cancelDeletion = deleteDialog.getByRole('button', { name: '취소', exact: true })
   const confirmDeletion = deleteDialog.getByRole('button', { name: '삭제', exact: true })
+  const deletionAlert = deleteDialog.getByRole('alert')
   const newChat = page.getByRole('button', { name: '새 상담', exact: true })
   const assertFocus = async (locator, message) => {
     await locator.waitFor()
@@ -367,6 +368,37 @@ try {
   await openDeletion(first.title)
   await cancelDeletion.press('Tab')
   await assertFocus(confirmDeletion, 'keyboard can confirm the selected deletion')
+  const failNextHistoryWrite = () => page.evaluate(() => {
+    const original = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (this === localStorage && key === 'pingdom-ai-consultation-history-v1:901') {
+        Storage.prototype.setItem = original
+        throw new DOMException('Synthetic quota', 'QuotaExceededError')
+      }
+      return original.call(this, key, value)
+    }
+  })
+  const savedHistory = () => page.evaluate(() => JSON.parse(localStorage.getItem('pingdom-ai-consultation-history-v1:901')))
+  await failNextHistoryWrite()
+  await confirmDeletion.press('Enter')
+  await deletionAlert.waitFor()
+  assert.match(await deletionAlert.innerText(), /상담과 PDF는 그대로입니다/)
+  await assertFocus(confirmDeletion, 'a failed write keeps keyboard focus in the dialog')
+  assert.equal((await savedHistory()).sessions.length, 2)
+  assert.equal(await page.evaluate(() => window.qa.hasReport(901, 'legacy-cafe')), true)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await assertLayout(page, 'deletion write error')
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await page.keyboard.press('Escape')
+  await assertFocus(firstMenu, 'cancelling a failed delete restores the original menu')
+  const secondMenu = page.getByRole('button', { name: `${second.title} 메뉴`, exact: true })
+  await secondMenu.focus(); await secondMenu.press('Enter')
+  const pinAction = page.getByRole('menuitem', { name: /^(?:고정하기|고정 해제)$/ })
+  await pinAction.click()
+  assert.equal((await savedHistory()).sessions.length, 2, 'a later unrelated write cannot remove the consultation')
+  assert.equal(await page.evaluate(() => window.qa.hasReport(901, 'legacy-cafe')), true)
+  await openDeletion(first.title)
+  assert.equal(await deletionAlert.count(), 0, 'reopening has no stale error')
   await confirmDeletion.press('Enter')
   await assertFocus(newChat, 'when the deleted menu disappears, focus returns to new consultation')
   await page.waitForFunction(async () => !(await window.qa.hasReport(901, 'legacy-cafe')))
@@ -374,6 +406,13 @@ try {
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('pingdom-ai-consultation-history-v1:901')).activeSessionId), second.id)
   await restoredReport.waitFor()
   await openDeletion(second.title)
+  await failNextHistoryWrite()
+  await confirmDeletion.click()
+  await deletionAlert.waitFor()
+  assert.equal((await savedHistory()).activeSessionId, second.id)
+  assert.equal((await savedHistory()).sessions.length, 1)
+  assert.equal(await page.evaluate(() => window.qa.hasReport(901, 'report-second')), true)
+  // The same dialog can retry after storage access returns.
   await confirmDeletion.click()
   await assertFocus(newChat, 'deleting the active consultation applies the same fallback')
   await page.waitForFunction(async () => !(await window.qa.hasReport(901, 'report-second')))
@@ -381,7 +420,7 @@ try {
   assert.equal(await restoredReport.count(), 0)
   assert.equal(await page.evaluate(() => window.qa.requests.length), 0)
   assert.deepEqual(deletionErrors, [])
-  console.log('PASS actual page: legacy selection, keyboard dialog, focus return, and nonactive/active PDF deletion')
+  console.log('PASS actual page: deletion write failures preserve sessions and PDFs; cancel and retry work with keyboard focus')
   await deletionContext.close()
   for (const mode of ['corrupt', 'blocked', 'write-denied']) {
     const context = await browser.newContext()
