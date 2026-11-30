@@ -4,13 +4,20 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'vite'
 import react from '@vitejs/plugin-react'
-import { chromium } from 'playwright'
+import { chromium, webkit } from 'playwright'
 
 const output = await mkdtemp(join(tmpdir(), 'analysis-report-71-'))
+const browserType = process.env.REPORT_BROWSER === 'webkit' ? webkit : chromium
+const persistent = process.env.REPORT_PERSISTENT === '1'
 const server = await createServer({ configFile: false, envDir: false, cacheDir: join(output, 'cache'), plugins: [react(), {
   name: 'report-fixture',
   configureServer(vite) {
     vite.middlewares.use(async (req, res, next) => {
+      if (req.url === '/report-pdf-qa') {
+        res.setHeader('Content-Type', 'application/pdf')
+        res.end('%PDF-1.4 synthetic HTTP PDF')
+        return
+      }
       if (req.url.split('?')[0] !== '/report-qa') return next()
       res.setHeader('Content-Type', 'text/html')
       const html = (await readFile('index.html', 'utf8')).replace(/<link\b[^>]*href="https:\/\/cdn\.jsdelivr\.net[^"]*"[^>]*>/g, '').replace('/src/main.tsx', '/tests/browser/analysis-report-fixture.jsx')
@@ -18,10 +25,16 @@ const server = await createServer({ configFile: false, envDir: false, cacheDir: 
     })
   },
 }], server: { host: '127.0.0.1', port: 18475, strictPort: false } })
-let browser
+let browser, context
 try {
-  await server.listen(); browser = await chromium.launch()
-  const context = await browser.newContext(), page = await context.newPage()
+  await server.listen()
+  if (persistent) {
+    context = await browserType.launchPersistentContext(join(output, 'profile'))
+  } else {
+    browser = await browserType.launch()
+    context = await browser.newContext()
+  }
+  const page = await context.newPage()
   page.setDefaultTimeout(10000)
   const base = `http://127.0.0.1:${server.httpServer.address().port}`
   const errors = [], blocked = []
@@ -83,6 +96,55 @@ try {
   await page.waitForFunction(async () => !(await window.reportQa.actions.stored(902, 'session-b')))
   assert.equal(await action('stored', 901, 'session-a'), 'first.pdf')
   console.log('PASS restore, account/session key isolation and deletion of only the intended PDF')
+
+  await action('saveHttpPdf', 902, 'http')
+  await page.reload(); await page.waitForFunction(() => Boolean(window.reportQa?.actions))
+  assert.deepEqual(await action('storedContent', 902, 'http'), {
+    filename: 'http.pdf', type: 'application/pdf', content: '%PDF-1.4 synthetic HTTP PDF',
+  })
+  const previousVersionDownload = await action('readLegacyDownload', 902, 'http')
+  if (browserType === chromium || persistent) {
+    assert.deepEqual(previousVersionDownload, { filename: 'http.pdf', content: '%PDF-1.4 synthetic HTTP PDF' })
+  } else if (previousVersionDownload) {
+    assert.equal(previousVersionDownload.content, '%PDF-1.4 synthetic HTTP PDF')
+  }
+  await page.evaluate(() => { window.reportQa.rejectNextBlob = true })
+  await action('saveHttpPdf', 902, 'http')
+  assert.equal(await action('readLegacyDownload', 902, 'http'), null, 'the previous build must not see fallback bytes at the Blob key')
+  assert.equal((await action('storedContent', 902, 'http')).content, '%PDF-1.4 synthetic HTTP PDF')
+  if (browserType === chromium || persistent) {
+    await action('seedLegacy', 902, 'http', 'after-rollback.pdf')
+    assert.equal((await action('storedContent', 902, 'http')).filename, 'after-rollback.pdf', 'prefer a more recent Blob written by the previous build')
+  }
+  await action('switchAccount', 902)
+  await page.waitForFunction(() => window.reportQa.state.userId === 902)
+  await action('delete', 'http')
+  await page.waitForFunction(async () => !(await window.reportQa.actions.stored(902, 'http')))
+  assert.equal(await action('readLegacyDownload', 902, 'http'), null)
+  await action('deleteDuringSave', 901, 'pending-write')
+  assert.equal(await action('stored', 901, 'pending-write'), null)
+  if (browserType === chromium || persistent) {
+    await action('seedLegacy', 901, 'legacy', 'legacy.pdf')
+    assert.deepEqual(await action('storedContent', 901, 'legacy'), {
+      filename: 'legacy.pdf', type: 'application/pdf', content: '%PDF legacy',
+    })
+  }
+  console.log('PASS HTTP PDF survives reload; rollback reads Blob or sees no record; deletion clears both formats and waits for a pending write')
+
+  await load()
+  await action('select', 'abort-write')
+  await page.evaluate(() => {
+    window.reportQa.rejectNextBlob = true
+    window.reportQa.abortNextWrite = true
+  })
+  await action('submit'); await requests(1)
+  await complete(0, 'resolve', 'aborted-write.pdf')
+  await page.waitForFunction(() => window.reportQa.state.storageIssue === 'save')
+  assert.equal(await action('stored', 901, 'abort-write'), null)
+  assert.equal((await state()).filename, 'aborted-write.pdf')
+  await action('download')
+  assert.equal(await page.evaluate(() => window.reportQa.downloads[0].filename), 'aborted-write.pdf')
+  console.log('PASS aborted write is not reported as committed; in-memory PDF can still be downloaded')
 
   await load()
   await action('submit'); await requests(1)
@@ -180,5 +242,5 @@ try {
   assert.deepEqual(await page.evaluate(() => window.reportQa.unexpected), [])
   assert.deepEqual(blocked, []); assert.deepEqual(errors, [])
   console.log('PASS unavailable storage keeps in-memory PDF downloadable; no real API or uncaught browser error')
-  console.log('PASS 10 report lifecycle groups (synthetic only)')
-} finally { await browser?.close(); await server.close() }
+  console.log(`PASS 12 report lifecycle groups on ${browserType.name()} (${persistent ? 'persistent' : 'non-persistent'}, synthetic only)`)
+} finally { await context?.close(); await browser?.close(); await server.close() }

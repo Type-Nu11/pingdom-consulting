@@ -453,7 +453,12 @@ function AiHomePage({ user }: { user: AuthSession['user'] }) {
         confirmedLocation={confirmedLocation}
         confirmedTargetCustomer={confirmedTargetCustomer}
         confirmedOperatingHours={confirmedOperatingHours}
-        isSummaryConfirmed={isSummaryConfirmed}
+        reportStatus={
+          locationAnalysisReport ? 'ready'
+            : isSubmittingAnalysisReport ? 'pending'
+              : analysisReportSubmissionError ? 'failed'
+                : isSummaryConfirmed ? 'submitted' : null
+        }
         handlePromptSubmit={handlePromptSubmit}
         handlePromptChange={handlePromptChange}
         handleKeyDown={handleKeyDown}
@@ -580,9 +585,7 @@ function AiHomePage({ user }: { user: AuthSession['user'] }) {
                         ? '주요 운영 시간을 선택해 주세요'
                         : !operatingHoursConfirmationTypewriter.isComplete
                           ? 'AI가 다음 질문을 작성하고 있어요'
-                      : !isSummaryConfirmed
-                        ? '입력한 정보를 확인해 주세요'
-                        : '상권 분석을 준비하고 있어요',
+                          : '입력한 정보를 확인해 주세요',
           )}
         />
       ) : (

@@ -77,9 +77,19 @@ function originalHomeStyles() {
     + order.map(name => (name === 'Workspace' ? moved : '') + declarations.get(name)).join('\n\n') + '\n'
 }
 
-test('API, PDF storage schema/key and reassembled page styling match the original bytes', () => {
+test('API and reassembled page styling match the original bytes', () => {
   for (const [path, expected] of Object.entries(baseline.files)) {
     const actual = path === 'src/pages/home/AiHomePage.styles.ts' ? originalHomeStyles() : readFileSync(new URL(path, root))
     assert.equal(digest(actual), expected, path)
   }
+})
+
+test('PDF storage keeps the original database version, store and account/session key', () => {
+  const storage = parse('src/features/analysis/locationAnalysisReportStorage.ts')
+  const constants = new Map(declarations(storage).map(node => [node.name.text, node.initializer.getText(storage)]))
+  assert.equal(constants.get('DATABASE_NAME'), "'pingdom-consulting'")
+  assert.equal(constants.get('DATABASE_VERSION'), '1')
+  assert.equal(constants.get('REPORT_STORE_NAME'), "'location-analysis-reports'")
+  const key = storage.statements.find(node => node.name?.text === 'reportKey')
+  assert.equal(key.body.statements[0].expression.getText(storage), '`${userId}:${sessionId}`')
 })
