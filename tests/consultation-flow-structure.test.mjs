@@ -11,6 +11,13 @@ const page = parse('src/pages/home/AiHomePage.tsx')
 const sidebar = parse('src/pages/home/ConsultationSidebar.tsx').statements.find(node => node.name?.text === 'ConsultationSidebar')
 const deleteDialog = parse('src/pages/home/ConsultationDeleteDialog.tsx').statements.find(node => node.name?.text === 'ConsultationDeleteDialog')
 const plusIcon = parse('src/pages/home/PlusIcon.tsx').statements.find(node => node.name?.text === 'PlusIcon')
+const viewSources = Object.fromEntries(
+  ['ConsultingLayout', 'ConsultationConversation', 'ConsultationStart', 'ConsultationComposer']
+    .map(name => [name, parse(`src/pages/home/${name}.tsx`)]),
+)
+const view = name => viewSources[name].statements.find(node => node.name?.text === name)
+const viewReturn = name => view(name).body.statements.find(ts.isReturnStatement).expression.expression
+const jsxProps = element => Object.fromEntries(element.attributes.properties.map(prop => [prop.name.getText(), prop.initializer.expression]))
 const flow = parse('src/features/consultation/hooks/useConsultationFlow.ts')
 const intro = parse('src/features/consultation/hooks/useConsultationIntro.ts')
 const introHook = intro.statements.find(node => node.name?.text === 'useConsultationIntro')
@@ -94,6 +101,10 @@ for (const [name, expected] of Object.entries(baseline.derived)) test(`${name}: 
 const pageFunctions = new Map([...page.statements.filter(node => ts.isFunctionDeclaration(node) && node !== main), ...main.body.statements.filter(ts.isFunctionDeclaration)].map(node => [node.name.text, node]))
 pageFunctions.set('renderSessionItems', sidebar.body.statements.find(node => node.name?.text === 'renderSessionItems'))
 pageFunctions.set('PlusIcon', plusIcon)
+for (const [name, source] of Object.entries({
+  ArrowUpIcon: 'ConsultationComposer', FileIcon: 'ConsultationComposer', ImageIcon: 'ConsultationComposer',
+  StarterPromptIcon: 'ConsultationStart', DownloadIcon: 'ConsultationConversation',
+})) pageFunctions.set(name, viewSources[source].statements.find(node => node.name?.text === name))
 for (const [name, expected] of Object.entries(baseline.functions)) test(`${name}: original page behavior after expanding extracted commands`, () => {
   const declaration = pageFunctions.get(name) ?? animation.get(name) ?? analysisFunctions.get(name) ?? (name === 'handleCategorySelect' ? actions.get('selectCategory') : undefined)
   assert.ok(declaration, name)
@@ -102,13 +113,79 @@ for (const [name, expected] of Object.entries(baseline.functions)) test(`${name}
       .replace('ref={openSessionMenuId === session.id ? openMenuTriggerRef : undefined}', '')
       .replace('requestSessionDeletion(session.id, openMenuTriggerRef.current)', 'requestSessionDeletion(session.id)'),
     ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX).statements[0].body
-    : declaration.body
+    : name === 'renderComposer'
+      ? ts.createSourceFile('original-composer.tsx', `function composer() ${reindent(view('ConsultationComposer').body.getText(), 2)}`,
+        ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX).statements[0].body
+      : declaration.body
+  if (name === 'renderComposer') {
+    const props = jsxProps(declaration.body.statements.find(ts.isReturnStatement).expression.expression)
+    assert.deepEqual(Object.entries(props).map(([key, value]) => [key, value.getText()]),
+      view('ConsultationComposer').parameters[0].name.elements.map(binding => [binding.name.text, binding.name.text]))
+  }
   assert.equal(hash(expand(body)), expected)
 })
 
 // Restore the two extracted view subtrees at their call sites before the
 // original comparison. Check the prop bindings instead of dropping the subtrees.
+function reindent(text, amount) {
+  return text.split('\n').map((line, index) => {
+    if (!index || !line) return line
+    return amount >= 0 ? ' '.repeat(amount) + line : line.slice(-amount)
+  }).join('\n')
+}
+
+function expandLayout(statement) {
+  const layout = statement.expression.expression
+  assert.equal(layout.openingElement.tagName.getText(), 'ConsultingLayout')
+  const { sidebar: sidebarSlot, overlay, ...props } = jsxProps(layout.openingElement)
+  assert.deepEqual(Object.entries(props).map(([key, value]) => [key, value.getText()]), [
+    ['isDeletionDialogOpen', 'sessionPendingDeletion !== null'], ['handleLogout', 'handleLogout'],
+    ['isCollectingCategory', 'isCollectingCategory'], ['isTransitioningToConversation', 'isTransitioningToConversation'],
+    ['chatMainRef', 'chatMainRef'], ['pendingPrompt', 'pendingPrompt'], ['hasSubmittedPrompt', 'submittedPrompt !== null'],
+  ])
+  const content = layout.children.find(ts.isJsxExpression)
+  const { condition, whenTrue, whenFalse } = content.expression
+  assert.equal(condition.getText(), 'submittedPrompt')
+  const conversation = whenTrue.expression
+  const start = whenFalse.expression
+  assert.equal(conversation.tagName.getText(), 'ConsultationConversation')
+  assert.equal(start.tagName.getText(), 'ConsultationStart')
+  const conversationProps = jsxProps(conversation)
+  const aliases = { accountEmail: 'user.email', hasAnalysisReport: 'locationAnalysisReport !== null' }
+  for (const group of ['state', 'actions']) {
+    const bindings = declarations(view('ConsultationConversation').body)
+      .find(node => node.initializer?.getText() === group).name.elements
+    assert.deepEqual(conversationProps[group].properties.map(node => [
+      node.name.text, (node.initializer ?? node.name).getText(),
+    ]), bindings.map(node => [node.name.text, aliases[node.name.text] ?? node.name.text]))
+  }
+  assert.equal(conversationProps.conversationMessagesRef.getText(), 'conversationMessagesRef')
+  const startProps = jsxProps(start)
+  for (const prop of ['isTransitioningToConversation', 'handleStarterPromptSelect']) {
+    assert.equal(startProps[prop].getText(), prop)
+  }
+  const messages = reindent(viewReturn('ConsultationConversation').getText(), 8)
+    .replace('{accountEmail}', '{user.email}')
+    .replace(': hasAnalysisReport ?', ': locationAnalysisReport ?')
+    .replace('{composer}', () => `{${reindent(conversationProps.composer.getText(), 6)}}`)
+  const startScreen = reindent(viewReturn('ConsultationStart').getText(), 8)
+    .replace('{composer}', () => `{${reindent(startProps.composer.getText(), 4)}}`)
+  const children = reindent(content.getText(), 4)
+    .replace(reindent(conversation.getText(), 4), () => messages)
+    .replace(reindent(start.getText(), 4), () => startScreen)
+  const markup = viewReturn('ConsultingLayout').getText()
+    .replace('{sidebar}\n', () => `${reindent(sidebarSlot.expression.getText(), -2)}\n`)
+    .replace('{overlay}', () => `{${overlay.getText()}}`)
+    .replace('{children}', () => children)
+    .replace('inert={isDeletionDialogOpen}', 'inert={sessionPendingDeletion !== null}')
+    .replaceAll('={hasSubmittedPrompt}', '={submittedPrompt !== null}')
+  const source = ts.createSourceFile('assembled-home.tsx', `function home() { return (\n    ${markup}\n  ) }`, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  return source.statements[0].body.statements[0]
+}
+
 function expandHomeViews(statement) {
+  statement = expandLayout(statement)
+  const sourceFile = statement.getSourceFile()
   const views = new Map([
     ['ConsultationSidebar', {
       component: sidebar, indent: 2,
@@ -121,27 +198,27 @@ function expandHomeViews(statement) {
     ['ConsultationDeleteDialog', { component: deleteDialog, indent: 4, expressions: {} }],
   ])
   const edits = []
-  const offset = statement.getStart(page)
+  const offset = statement.getStart(sourceFile)
   function visit(node) {
-    if (ts.isJsxSelfClosingElement(node) && views.has(node.tagName.getText(page))) {
-      const name = node.tagName.getText(page)
+    if (ts.isJsxSelfClosingElement(node) && views.has(node.tagName.getText(sourceFile))) {
+      const name = node.tagName.getText(sourceFile)
       const { component, indent, expressions } = views.get(name)
       const bindings = component.parameters[0].name.elements
       assert.deepEqual(node.attributes.properties.map(prop => [
-        prop.name.getText(page), prop.initializer.expression.getText(page),
+        prop.name.getText(sourceFile), prop.initializer.expression.getText(sourceFile),
       ]), bindings.map(({ name, propertyName }) => [
         (propertyName ?? name).getText(), expressions[name.getText()] ?? name.getText(),
       ]))
       const jsx = component.body.statements.find(ts.isReturnStatement).expression.expression
       const text = jsx.getText().split('\n').map((line, index) => index && line ? ' '.repeat(indent) + line : line).join('\n')
-      edits.push([node.getStart(page) - offset, node.end - offset, text])
+      edits.push([node.getStart(sourceFile) - offset, node.end - offset, text])
       views.delete(name)
     }
     ts.forEachChild(node, visit)
   }
   visit(statement)
   assert.equal(views.size, 0)
-  let expanded = statement.getText(page)
+  let expanded = statement.getText(sourceFile)
   for (const [start, end, text] of edits.reverse()) expanded = expanded.slice(0, start) + text + expanded.slice(end)
   expanded = expanded.replace(/(<\/?)(LogoutButton)(?=[\s>])/g, '$1S.$2')
     .replace('sessionCount === 0', 'sessions.length === 0')
