@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { AxiosError } from 'axios'
 import { apiClient } from '../../src/features/api/apiClient'
 import { useAnalysisReport } from '../../src/features/analysis/hooks/useAnalysisReport'
-import { readLocationAnalysisReport, saveLocationAnalysisReport } from '../../src/features/analysis/locationAnalysisReportStorage'
+import { deleteLocationAnalysisReport, readLocationAnalysisReport, saveLocationAnalysisReport } from '../../src/features/analysis/locationAnalysisReportStorage'
 
 window.reportQa = { requests: [], completions: 0, unexpected: [], reads: [], deferReads: false, downloads: [], revoked: [] }
 const qa = window.reportQa
@@ -22,6 +22,47 @@ IDBObjectStore.prototype.get = function (...args) {
     qa.reads.push(() => handler.call(request, event))
   }, { once: true })
   return request
+}
+const nativePut = IDBObjectStore.prototype.put
+IDBObjectStore.prototype.put = function (...args) {
+  const request = nativePut.apply(this, args)
+  if (qa.abortNextWrite) {
+    qa.abortNextWrite = false
+    const transaction = this.transaction
+    request.addEventListener('success', () => transaction.abort(), { once: true })
+  }
+  return request
+}
+
+async function seedLegacyReport(userId, sessionId, filename) {
+  const db = await new Promise((resolve, reject) => {
+    const request = indexedDB.open('pingdom-consulting', 1)
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('location-analysis-reports', 'readwrite')
+      tx.oncomplete = resolve
+      tx.onabort = () => reject(tx.error)
+      tx.objectStore('location-analysis-reports').put({
+        pdf: new Blob(['%PDF legacy'], { type: 'application/pdf' }), filename,
+      }, `${userId}:${sessionId}`)
+    })
+  } finally {
+    db.close()
+  }
+}
+
+function fetchPdf() {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('GET', '/report-pdf-qa')
+    xhr.responseType = 'blob'
+    xhr.onload = () => xhr.status === 200 ? resolve(xhr.response) : reject(new Error('Synthetic PDF fetch failed'))
+    xhr.onerror = () => reject(new Error('Synthetic PDF fetch failed'))
+    xhr.send()
+  })
 }
 const nativeClick = HTMLAnchorElement.prototype.click
 HTMLAnchorElement.prototype.click = function () {
@@ -73,6 +114,23 @@ function Session({ userId, switchAccount, unmount }) {
       finishTypewriter() { setTypewriterComplete(true) },
       download: report.downloadAnalysisReport, delete: report.deleteReport,
       seed(id, sessionId, filename) { return saveLocationAnalysisReport(id, sessionId, { pdf: new Blob(['%PDF synthetic']), filename }) },
+      seedLegacy: seedLegacyReport,
+      async saveHttpPdf(id, sessionId) { await saveLocationAnalysisReport(id, sessionId, { pdf: await fetchPdf(), filename: 'http.pdf' }) },
+      async deleteDuringSave(id, sessionId) {
+        const pdf = new Blob(['%PDF synthetic'])
+        let release
+        const wait = new Promise(resolve => { release = resolve })
+        const convert = pdf.arrayBuffer.bind(pdf)
+        pdf.arrayBuffer = async () => { await wait; return convert() }
+        const save = saveLocationAnalysisReport(id, sessionId, { pdf, filename: 'pending.pdf' })
+        const deleteSaved = deleteLocationAnalysisReport(id, sessionId)
+        release()
+        await Promise.all([save, deleteSaved])
+      },
+      async storedContent(id, sessionId) {
+        const item = await readLocationAnalysisReport(id, sessionId)
+        return item ? { filename: item.filename, type: item.pdf.type, content: await item.pdf.text() } : null
+      },
       async stored(id, sessionId) { return (await readLocationAnalysisReport(id, sessionId))?.filename ?? null },
       switchAccount, unmount,
     }
