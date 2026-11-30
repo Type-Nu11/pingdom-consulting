@@ -2,7 +2,7 @@ import type { ConsultationHistory, ConsultationSession } from '../model/consulta
 
 const CONSULTATION_HISTORY_STORAGE_KEY = 'pingdom-ai-consultation-history-v1'
 
-export function readConsultationHistory(userId: number): ConsultationHistory {
+export function readConsultationHistory(userId: number, onUnavailable?: () => void): ConsultationHistory {
   try {
     const storedHistory = window.localStorage.getItem(
       `${CONSULTATION_HISTORY_STORAGE_KEY}:${userId}`,
@@ -19,6 +19,7 @@ export function readConsultationHistory(userId: number): ConsultationHistory {
       typeof parsedHistory !== 'object' ||
       !Array.isArray((parsedHistory as ConsultationHistory).sessions)
     ) {
+      onUnavailable?.()
       return { activeSessionId: null, sessions: [] }
     }
 
@@ -31,6 +32,9 @@ export function readConsultationHistory(userId: number): ConsultationHistory {
         (typeof session.submittedPrompt === 'string' ||
           session.submittedPrompt === null),
     )
+    if (sessions.length !== (parsedHistory as ConsultationHistory).sessions.length) {
+      onUnavailable?.()
+    }
 
     return {
       activeSessionId:
@@ -40,6 +44,7 @@ export function readConsultationHistory(userId: number): ConsultationHistory {
       sessions,
     }
   } catch {
+    onUnavailable?.()
     return { activeSessionId: null, sessions: [] }
   }
 }
@@ -50,7 +55,8 @@ export function writeConsultationHistory(history: ConsultationHistory, userId: n
       `${CONSULTATION_HISTORY_STORAGE_KEY}:${userId}`,
       JSON.stringify(history),
     )
+    return true
   } catch {
-    // 브라우저 저장소를 사용할 수 없는 환경에서는 현재 대화만 유지한다.
+    return false
   }
 }

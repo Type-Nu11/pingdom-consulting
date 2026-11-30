@@ -29,6 +29,7 @@ import { ConsultingLayout } from './ConsultingLayout'
 import { ConsultationComposer } from './ConsultationComposer'
 import { ConsultationConversation } from './ConsultationConversation'
 import { ConsultationStart } from './ConsultationStart'
+import { ConsultationStorageFeedback } from './ConsultationStorageFeedback'
 
 const ASSISTANT_RESPONSE_LOADING_DELAY = 1500
 function AiHomePage({ user }: { user: AuthSession['user'] }) {
@@ -60,7 +61,7 @@ function AiHomePage({ user }: { user: AuthSession['user'] }) {
   const deletionFocusRef = useRef<{ trigger: HTMLButtonElement | null } | null>(null)
 
   const {
-    sessions, activeSessionId, pinnedSessions, unpinnedSessions, openSessionMenuId,
+    sessions, activeSessionId, pinnedSessions, unpinnedSessions, openSessionMenuId, readFailed, writeFailed,
     editingSessionId, editingSessionTitle, setEditingSessionTitle, sessionPendingDeletion,
     beginSession, startNewConsultation, selectSession: handleSessionSelect, toggleSessionMenu,
     startSessionRename, cancelSessionRename, submitSessionRename, pinSession, requestSessionDeletion,
@@ -96,6 +97,7 @@ function AiHomePage({ user }: { user: AuthSession['user'] }) {
 
   const {
     isSubmittingAnalysisReport, analysisReportSubmissionError, locationAnalysisReport,
+    reportStorageIssue, reportDeletionFailed,
     analysisProgressStage, cancelAnalysisReport, clearAnalysisProgressMessageTimer,
     resetAnalysisReportState, clearAnalysisReportError, scheduleAnalysisLoading,
     submitAnalysisReport, deleteReport, downloadAnalysisReport,
@@ -493,6 +495,14 @@ function AiHomePage({ user }: { user: AuthSession['user'] }) {
           onConfirm={handleSessionDeleteConfirm}
         />
       ) : null}
+      feedback={(
+        <ConsultationStorageFeedback
+          readFailed={readFailed}
+          writeFailed={writeFailed}
+          reportStorageIssue={reportStorageIssue}
+          reportDeletionFailed={reportDeletionFailed}
+        />
+      )}
       isDeletionDialogOpen={sessionPendingDeletion !== null}
       handleLogout={handleLogout}
       isCollectingCategory={isCollectingCategory}

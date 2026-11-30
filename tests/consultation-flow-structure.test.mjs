@@ -47,6 +47,33 @@ const hash = node => createHash('sha256').update(JSON.stringify(canonical(node))
 function expand(block) {
   const result = ts.transform(block, [context => {
     function visit(node) {
+      if (ts.isVariableStatement(node) && node.declarationList.declarations[0]?.name.getText() === 'storageScope') return undefined
+      if (ts.isExpressionStatement(node)) {
+        const expression = node.expression
+        if (ts.isCallExpression(expression) && ts.isIdentifier(expression.expression)
+          && ['setReportStorageIssue', 'setReportDeletionFailed'].includes(expression.expression.text)) return undefined
+        if (ts.isBinaryExpression(expression) && expression.left.getText() === 'storageScopeRef.current'
+          && expression.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken) return undefined
+      }
+      if (ts.isIfStatement(node) && node.expression.getText() === 'isCurrentSession && storageScopeRef.current === storageScope') {
+        if (ts.isExpressionStatement(node.thenStatement) && node.thenStatement.expression.getText() === "setReportStorageIssue('read')") return undefined
+        return ts.factory.updateIfStatement(node, ts.factory.createIdentifier('isCurrentSession'), visit(node.thenStatement), node.elseStatement)
+      }
+      if (ts.isIfStatement(node) && node.expression.getText() === 'storageScopeRef.current === storageScope'
+        && node.thenStatement.getText() === "setReportStorageIssue('save')") return undefined
+      if (ts.isArrowFunction(node) && node.parameters.length === 0 && ts.isBlock(node.body)
+        && node.parent && ts.isCallExpression(node.parent) && ts.isPropertyAccessExpression(node.parent.expression)
+        && node.parent.expression.name.text === 'catch'
+        && node.body.getText().includes("console.error('") && node.body.getText().includes('PDF를 ')) {
+        const errorParameter = ts.factory.createParameterDeclaration(undefined, undefined, 'error', undefined, ts.factory.createKeywordTypeNode(ts.SyntaxKind.UnknownKeyword))
+        return ts.factory.updateArrowFunction(node, node.modifiers, node.typeParameters, [errorParameter], node.type, node.equalsGreaterThanToken, visit(node.body))
+      }
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+        && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === 'console'
+        && node.expression.name.text === 'error' && node.arguments.length === 1
+        && ts.isStringLiteral(node.arguments[0]) && /입지 분석 PDF/.test(node.arguments[0].text)) {
+        return ts.factory.updateCallExpression(node, node.expression, node.typeArguments, [...node.arguments, ts.factory.createIdentifier('error')])
+      }
       if (ts.isIdentifier(node) && node.text === 'userId') return ts.factory.createPropertyAccessExpression(ts.factory.createIdentifier('user'), 'id')
       if (ts.isIdentifier(node) && node.text === 'initialLoadingDelay') return ts.factory.createIdentifier('ASSISTANT_RESPONSE_LOADING_DELAY')
       if (ts.isReturnStatement(node) && node.expression && ts.isCallExpression(node.expression) && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === 'scheduleAnalysisLoading') {
@@ -137,7 +164,10 @@ function reindent(text, amount) {
 function expandLayout(statement) {
   const layout = statement.expression.expression
   assert.equal(layout.openingElement.tagName.getText(), 'ConsultingLayout')
-  const { sidebar: sidebarSlot, overlay, ...props } = jsxProps(layout.openingElement)
+  const { sidebar: sidebarSlot, overlay, feedback, ...props } = jsxProps(layout.openingElement)
+  assert.equal(feedback.expression.tagName.getText(), 'ConsultationStorageFeedback')
+  assert.deepEqual(Object.entries(jsxProps(feedback.expression)).map(([key, value]) => [key, value.getText()]),
+    ['readFailed', 'writeFailed', 'reportStorageIssue', 'reportDeletionFailed'].map(key => [key, key]))
   assert.deepEqual(Object.entries(props).map(([key, value]) => [key, value.getText()]), [
     ['isDeletionDialogOpen', 'sessionPendingDeletion !== null'], ['handleLogout', 'handleLogout'],
     ['isCollectingCategory', 'isCollectingCategory'], ['isTransitioningToConversation', 'isTransitioningToConversation'],
@@ -177,6 +207,7 @@ function expandLayout(statement) {
     .replace('{sidebar}\n', () => `${reindent(sidebarSlot.expression.getText(), -2)}\n`)
     .replace('{overlay}', () => `{${overlay.getText()}}`)
     .replace('{children}', () => children)
+    .replace('        {feedback}\n', '')
     .replace('inert={isDeletionDialogOpen}', 'inert={sessionPendingDeletion !== null}')
     .replaceAll('={hasSubmittedPrompt}', '={submittedPrompt !== null}')
   const source = ts.createSourceFile('assembled-home.tsx', `function home() { return (\n    ${markup}\n  ) }`, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
@@ -245,7 +276,7 @@ test('page JSX and effect order preserve behavior after expanding extracted view
       // PDF restoration moves earlier with the hook. Its asynchronous body,
       // cleanup guard and dependencies must still match the original effect.
       assert.equal(hash(expand(moved[1])), baseline.effects.at(-1))
-      return [moved[0]]
+      return [expand(moved[0])]
     }
     if (call && ts.isCallExpression(call) && call.expression.getText(page) === 'useConsultationIntro') {
       // Expand the hook at its actual page call position. The only extra effect

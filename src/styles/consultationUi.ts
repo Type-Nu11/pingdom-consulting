@@ -84,3 +84,16 @@ export const PanelError = styled.p`
   color: ${appColors.primary};
   font-size: 13px;
 `
+
+export const StorageNotice = styled.p`
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid ${appColors.primarySoft};
+  border-radius: 8px;
+  background: ${appColors.primaryTint};
+  color: ${appColors.text};
+  font-size: 13px;
+  line-height: 1.5;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+`

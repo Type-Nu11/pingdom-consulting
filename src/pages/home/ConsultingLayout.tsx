@@ -5,6 +5,7 @@ import * as S from './ConsultingLayout.styles'
 type ConsultingLayoutProps = {
   sidebar: ReactNode
   overlay: ReactNode
+  feedback: ReactNode
   children: ReactNode
   isDeletionDialogOpen: boolean
   handleLogout: () => void
@@ -18,6 +19,7 @@ type ConsultingLayoutProps = {
 export function ConsultingLayout({
   sidebar,
   overlay,
+  feedback,
   children,
   isDeletionDialogOpen,
   handleLogout,
@@ -39,6 +41,7 @@ export function ConsultingLayout({
           </LogoutButton>
         </S.TopBar>
 
+        {feedback}
         <S.ChatMain
           data-conversation={isCollectingCategory}
           data-transitioning={isTransitioningToConversation}

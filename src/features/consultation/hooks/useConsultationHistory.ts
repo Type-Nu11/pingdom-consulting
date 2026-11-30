@@ -15,7 +15,12 @@ type ConsultationHistoryOptions = {
 
 // The account-keyed page owns draft fields and request cancellation.
 export function useConsultationHistory({ userId, draft, onRestore, onReset, onDeleteReport }: ConsultationHistoryOptions) {
-  const [storedHistory] = useState(() => readConsultationHistory(userId))
+  const [{ storedHistory, readFailed }] = useState(() => {
+    let readFailed = false
+    const storedHistory = readConsultationHistory(userId, () => { readFailed = true })
+    return { storedHistory, readFailed }
+  })
+  const [writeFailed, setWriteFailed] = useState(false)
   const [sessions, setSessions] = useState<ConsultationSession[]>(() => storedHistory.sessions)
   const sessionsRef = useRef<ConsultationSession[]>(storedHistory.sessions)
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
@@ -31,7 +36,9 @@ export function useConsultationHistory({ userId, draft, onRestore, onReset, onDe
 
   useEffect(() => {
     if (!activeSessionId) {
-      writeConsultationHistory({ activeSessionId: null, sessions: sessionsRef.current }, userId)
+      if (readFailed) return
+      const saved = writeConsultationHistory({ activeSessionId: null, sessions: sessionsRef.current }, userId)
+      setWriteFailed(!saved)
       return
     }
 
@@ -47,24 +54,25 @@ export function useConsultationHistory({ userId, draft, onRestore, onReset, onDe
       confirmedOperatingHours, additionalDetails, confirmedAdditionalDetails, isSummaryConfirmed,
     }
 
-    setSessions(currentSessions => {
-      const nextSessions = sortSessions([activeSession, ...currentSessions.filter(session => session.id !== activeSessionId)])
-      sessionsRef.current = nextSessions
-      writeConsultationHistory({ activeSessionId, sessions: nextSessions }, userId)
-      return nextSessions
-    })
+    const nextSessions = sortSessions([activeSession, ...sessionsRef.current.filter(session => session.id !== activeSessionId)])
+    sessionsRef.current = nextSessions
+    // Keep editing in memory, but never replace a history that could not be read.
+    if (!readFailed) setWriteFailed(!writeConsultationHistory({ activeSessionId, sessions: nextSessions }, userId))
+    setSessions(nextSessions)
   }, [
     activeSessionId, additionalDetails, assistantMessage, confirmedAdditionalDetails,
     confirmedCategory, confirmedCustomCategory, confirmedLocation, confirmedOperatingHours,
     confirmedTargetCustomer, customCategory, isSummaryConfirmed, pendingPrompt, selectedCategory,
-    submittedPrompt, userId,
+    readFailed, submittedPrompt, userId,
   ])
 
   function saveSessions(nextSessions: ConsultationSession[], nextActiveSessionId = activeSessionId) {
     const sorted = sortSessions(nextSessions)
     sessionsRef.current = sorted
     setSessions(sorted)
-    writeConsultationHistory({ activeSessionId: nextActiveSessionId, sessions: sorted }, userId)
+    const saved = !readFailed && writeConsultationHistory({ activeSessionId: nextActiveSessionId, sessions: sorted }, userId)
+    if (!readFailed) setWriteFailed(!saved)
+    return saved
   }
 
   function beginSession() {
@@ -122,14 +130,14 @@ export function useConsultationHistory({ userId, draft, onRestore, onReset, onDe
   function confirmSessionDeletion() {
     if (!sessionPendingDeletion) return
     const isActive = activeSessionId === sessionPendingDeletion.id
-    saveSessions(sessionsRef.current.filter(session => session.id !== sessionPendingDeletion.id), isActive ? null : activeSessionId)
-    onDeleteReport(sessionPendingDeletion.id)
+    const saved = saveSessions(sessionsRef.current.filter(session => session.id !== sessionPendingDeletion.id), isActive ? null : activeSessionId)
+    if (saved) onDeleteReport(sessionPendingDeletion.id)
     setSessionPendingDeletion(null)
     if (isActive) startNewConsultation()
   }
 
   return {
-    sessions, activeSessionId,
+    sessions, activeSessionId, readFailed, writeFailed,
     pinnedSessions: sessions.filter(session => session.isPinned),
     unpinnedSessions: sessions.filter(session => !session.isPinned),
     openSessionMenuId, editingSessionId, editingSessionTitle, setEditingSessionTitle, sessionPendingDeletion,

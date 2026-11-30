@@ -89,7 +89,7 @@ test('기존 v1 전체 필드·선택 값·알 수 없는 필드·활성 ID를 �
 
 test('저장 키와 JSON 구조를 바꾸거나 메타데이터를 추가하지 않는다', () => {
   const before = structuredClone(fixture)
-  assert.equal(writeConsultationHistory(fixture, 901), undefined)
+  assert.equal(writeConsultationHistory(fixture, 901), true)
   assert.deepEqual([...values.keys()], [key(901)])
   assert.equal(values.get(key(901)), JSON.stringify(fixture))
   assert.deepEqual(fixture, before)
@@ -121,10 +121,15 @@ test('기존 필수 식별 필드가 잘못된 항목만 걸러낸다', () => {
 })
 
 test('미저장·손상 JSON·잘못된 최상위 구조는 빈 이력으로 읽고 원문을 덮어쓰지 않는다', () => {
-  assert.deepEqual(readConsultationHistory(901), empty)
+  let failures = 0
+  const unavailable = () => { failures += 1 }
+  assert.deepEqual(readConsultationHistory(901, unavailable), empty)
+  assert.equal(failures, 0, 'an empty store is not a read failure')
   for (const raw of ['{broken', 'null', '1', '[]', '{}', '{"sessions":null}', '{"sessions":{}}']) {
+    const before = failures
     values.set(key(901), raw)
-    assert.deepEqual(readConsultationHistory(901), empty)
+    assert.deepEqual(readConsultationHistory(901, unavailable), empty)
+    assert.equal(failures, before + 1)
     assert.equal(values.get(key(901)), raw)
   }
 })
@@ -139,11 +144,11 @@ test('localStorage 속성 접근 또는 getItem 실패를 기존처럼 빈 이�
 test('쓰기 거부와 직렬화 실패를 전파하거나 다른 계정 데이터를 지우지 않는다', () => {
   values.set(key(902), JSON.stringify(fixture))
   globalThis.window.localStorage.setItem = () => { throw new Error('Synthetic quota') }
-  assert.doesNotThrow(() => writeConsultationHistory(fixture, 901))
+  assert.equal(writeConsultationHistory(fixture, 901), false)
   assert.equal(values.get(key(901)), undefined)
   assert.equal(values.get(key(902)), JSON.stringify(fixture))
   const cyclic = {}; cyclic.self = cyclic
-  assert.doesNotThrow(() => writeConsultationHistory(cyclic, 901))
+  assert.equal(writeConsultationHistory(cyclic, 901), false)
 })
 
 test('model/storage의 import·재내보내기는 페이지 내부를 역참조하지 않는다', () => {
