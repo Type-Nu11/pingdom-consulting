@@ -58,7 +58,7 @@ export const StepBadge = styled.span`
   ${stepBadgeBase}
 `
 
-export const SummaryForm = styled.form`
+export const SummaryContent = styled.div`
   padding: 24px;
 
   @media (max-width: 520px) {

@@ -130,6 +130,12 @@ export function useNaverLocationMap({ clientId, visible, locked, location, onPoi
 
   useEffect(() => controls.current?.setLocked(locked), [locked])
 
+  const confirmedLocation = locked ? location : null
+  useEffect(() => {
+    // The summary editor can replace the confirmed point while this map is open.
+    if (confirmedLocation) controls.current?.focusLocation(confirmedLocation)
+  }, [confirmedLocation])
+
   return {
     containerRef, mapStatus,
     focusLocation: (next: LocationSelection) => controls.current?.focusLocation(next),

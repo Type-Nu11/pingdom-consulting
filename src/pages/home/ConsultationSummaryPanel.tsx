@@ -82,10 +82,8 @@ export default function ConsultationSummaryPanel({
     }
   }, [isEmailDialogOpen])
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-
-    if (!isConfirmed && editingField === null) {
+  function openReportDialog() {
+    if (!isConfirmed && editingField === null && !isSubmitting) {
       setIsEmailDialogOpen(true)
     }
   }
@@ -129,7 +127,7 @@ export default function ConsultationSummaryPanel({
         <S.StepBadge>5단계</S.StepBadge>
       </S.SummaryHeader>
 
-      <S.SummaryForm onSubmit={handleSubmit}>
+      <S.SummaryContent>
         <S.SummaryQuestion>지금까지 알려주신 정보가 맞나요?</S.SummaryQuestion>
         <S.SummaryHelp>
           수정할 내용이 있다면 항목별로 다시 선택해 주세요.
@@ -297,7 +295,8 @@ export default function ConsultationSummaryPanel({
 
         <S.ConfirmButton
           ref={reportButtonRef}
-          type="submit"
+          type="button"
+          onClick={openReportDialog}
           disabled={isConfirmed || editingField !== null || isSubmitting}
         >
           {isSubmitting
@@ -307,7 +306,7 @@ export default function ConsultationSummaryPanel({
               : '이 정보로 분석 요청'}
         </S.ConfirmButton>
         {submissionError ? <S.SubmissionError role="alert">{submissionError}</S.SubmissionError> : null}
-      </S.SummaryForm>
+      </S.SummaryContent>
 
       {isEmailDialogOpen
         ? createPortal(
