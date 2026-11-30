@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import * as S from './ConsultationDeleteDialog.styles'
 
 type ConsultationDeleteDialogProps = {
@@ -11,6 +12,33 @@ export function ConsultationDeleteDialog({
   onCancel: cancelSessionDeletion,
   onConfirm: handleSessionDeleteConfirm,
 }: ConsultationDeleteDialogProps) {
+  const cancelButtonRef = useRef<HTMLButtonElement>(null)
+  const confirmButtonRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    function handleDialogKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing) return
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        cancelSessionDeletion()
+        return
+      }
+      if (event.key !== 'Tab') return
+
+      const first = cancelButtonRef.current
+      const last = confirmButtonRef.current
+      const focused = document.activeElement
+      if (focused === (event.shiftKey ? first : last) || (focused !== first && focused !== last)) {
+        event.preventDefault()
+        const target = event.shiftKey ? last : first
+        target?.focus()
+      }
+    }
+
+    document.addEventListener('keydown', handleDialogKeyDown)
+    return () => document.removeEventListener('keydown', handleDialogKeyDown)
+  }, [cancelSessionDeletion])
+
   return (
     <S.DeleteDialogBackdrop
       role="presentation"
@@ -37,6 +65,7 @@ export function ConsultationDeleteDialog({
             type="button"
             onClick={() => cancelSessionDeletion()}
             autoFocus
+            ref={cancelButtonRef}
           >
             취소
           </S.DeleteDialogButton>
@@ -44,6 +73,7 @@ export function ConsultationDeleteDialog({
             type="button"
             data-danger="true"
             onClick={handleSessionDeleteConfirm}
+            ref={confirmButtonRef}
           >
             삭제
           </S.DeleteDialogButton>

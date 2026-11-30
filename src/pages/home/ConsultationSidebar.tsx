@@ -1,3 +1,4 @@
+import { useRef, type RefObject } from 'react'
 import type { ConsultationSession } from '../../features/consultation/model/consultation.types'
 import { formatSessionPreview } from '../../features/consultation/model/consultationHistory'
 import { LogoutButton } from './ConsultationControls.styles'
@@ -21,8 +22,10 @@ type ConsultationSidebarProps = {
   cancelSessionRename: () => void
   submitSessionRename: () => void
   pinSession: (sessionId: string) => void
-  requestSessionDeletion: (sessionId: string) => void
+  requestSessionDeletion: (sessionId: string, trigger: HTMLButtonElement | null) => void
   handleLogout: () => void
+  newChatButtonRef: RefObject<HTMLButtonElement | null>
+  isDeletionDialogOpen: boolean
 }
 
 export function ConsultationSidebar({
@@ -44,7 +47,11 @@ export function ConsultationSidebar({
   pinSession,
   requestSessionDeletion,
   handleLogout,
+  newChatButtonRef,
+  isDeletionDialogOpen,
 }: ConsultationSidebarProps) {
+  const openMenuTriggerRef = useRef<HTMLButtonElement>(null)
+
   function renderSessionItems(sessionItems: ConsultationSession[]) {
     return sessionItems.map((session) => (
       <S.HistoryItem key={session.id} data-active={session.id === activeSessionId}>
@@ -82,6 +89,7 @@ export function ConsultationSidebar({
               aria-label={`${session.title} 메뉴`}
               aria-haspopup="menu"
               aria-expanded={openSessionMenuId === session.id}
+              ref={openSessionMenuId === session.id ? openMenuTriggerRef : undefined}
               onClick={(event) => { event.stopPropagation(); toggleSessionMenu(session.id) }}
             >
               ⋮
@@ -107,7 +115,7 @@ export function ConsultationSidebar({
                   type="button"
                   role="menuitem"
                   data-danger="true"
-                  onClick={(event) => { event.stopPropagation(); requestSessionDeletion(session.id) }}
+                  onClick={(event) => { event.stopPropagation(); requestSessionDeletion(session.id, openMenuTriggerRef.current) }}
                 >
                   삭제
                 </S.HistoryMenuItem>
@@ -120,12 +128,12 @@ export function ConsultationSidebar({
   }
 
   return (
-    <S.Sidebar>
+    <S.Sidebar inert={isDeletionDialogOpen}>
       <S.SidebarHeader>
         <S.BrandLogo src="/pingdom-logo.png" alt="Pingdom" />
       </S.SidebarHeader>
 
-      <S.NewChatButton type="button" onClick={startNewConsultation}>
+      <S.NewChatButton type="button" onClick={startNewConsultation} ref={newChatButtonRef}>
         <PlusIcon />
         새 상담
       </S.NewChatButton>

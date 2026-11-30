@@ -97,14 +97,27 @@ pageFunctions.set('PlusIcon', plusIcon)
 for (const [name, expected] of Object.entries(baseline.functions)) test(`${name}: original page behavior after expanding extracted commands`, () => {
   const declaration = pageFunctions.get(name) ?? animation.get(name) ?? analysisFunctions.get(name) ?? (name === 'handleCategorySelect' ? actions.get('selectCategory') : undefined)
   assert.ok(declaration, name)
-  assert.equal(hash(expand(declaration.body)), expected)
+  const body = name === 'renderSessionItems'
+    ? ts.createSourceFile('original-history-rows.tsx', declaration.getText()
+      .replace('ref={openSessionMenuId === session.id ? openMenuTriggerRef : undefined}', '')
+      .replace('requestSessionDeletion(session.id, openMenuTriggerRef.current)', 'requestSessionDeletion(session.id)'),
+    ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX).statements[0].body
+    : declaration.body
+  assert.equal(hash(expand(body)), expected)
 })
 
 // Restore the two extracted view subtrees at their call sites before the
 // original comparison. Check the prop bindings instead of dropping the subtrees.
 function expandHomeViews(statement) {
   const views = new Map([
-    ['ConsultationSidebar', { component: sidebar, indent: 2, expressions: { sessionCount: 'sessions.length' } }],
+    ['ConsultationSidebar', {
+      component: sidebar, indent: 2,
+      expressions: {
+        sessionCount: 'sessions.length',
+        requestSessionDeletion: 'openSessionDeletion',
+        isDeletionDialogOpen: 'sessionPendingDeletion !== null',
+      },
+    }],
     ['ConsultationDeleteDialog', { component: deleteDialog, indent: 4, expressions: {} }],
   ])
   const edits = []
@@ -132,6 +145,14 @@ function expandHomeViews(statement) {
   for (const [start, end, text] of edits.reverse()) expanded = expanded.slice(0, start) + text + expanded.slice(end)
   expanded = expanded.replace(/(<\/?)(LogoutButton)(?=[\s>])/g, '$1S.$2')
     .replace('sessionCount === 0', 'sessions.length === 0')
+    // The delete dialog intentionally adds focus refs and blocks the background.
+    .replace('<S.Sidebar inert={isDeletionDialogOpen}>', '<S.Sidebar>')
+    .replace('<S.Workspace inert={sessionPendingDeletion !== null}>', '<S.Workspace>')
+    .replace(' ref={newChatButtonRef}', '')
+    .replace('ref={chatMainRef}', '')
+    .replace('tabIndex={-1}', '')
+    .replace('ref={cancelButtonRef}', '')
+    .replace('ref={confirmButtonRef}', '')
   const source = ts.createSourceFile('expanded-home.tsx', `function home() { ${expanded} }`, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
   return source.statements[0].body.statements[0]
 }
@@ -161,6 +182,11 @@ test('page JSX and effect order preserve behavior after expanding extracted view
       })
     }
     if (ts.isExpressionStatement(node) && ts.isCallExpression(node.expression) && ['useEffect', 'useLayoutEffect'].includes(node.expression.expression.getText(page))) {
+      const [effectBody, dependencies] = node.expression.arguments
+      if (ts.isFunctionExpression(effectBody) && effectBody.name?.text === 'restoreDeletionFocus') {
+        assert.equal(dependencies.getText(page), '[sessionPendingDeletion]')
+        return [] // The new focus-return effect is covered by the browser flow.
+      }
       if (node.getText(page).includes('scheduleAnalysisLoading()')) {
         const effect = node.expression
         assert.deepEqual(effect.arguments[1].elements.map(item => item.getText(page)), ['analysisProgressStage', 'analysisProgressTypewriter.isComplete', 'scheduleAnalysisLoading'])

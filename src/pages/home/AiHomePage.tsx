@@ -132,6 +132,9 @@ function AiHomePage({ user }: { user: AuthSession['user'] }) {
   const promptHeightRef = useRef(44)
   const promptLengthRef = useRef(0)
   const conversationMessagesRef = useRef<HTMLDivElement>(null)
+  const newChatButtonRef = useRef<HTMLButtonElement>(null)
+  const chatMainRef = useRef<HTMLElement>(null)
+  const deletionFocusRef = useRef<{ trigger: HTMLButtonElement | null } | null>(null)
 
   const {
     sessions, activeSessionId, pinnedSessions, unpinnedSessions, openSessionMenuId,
@@ -150,6 +153,23 @@ function AiHomePage({ user }: { user: AuthSession['user'] }) {
     onReset: resetConsulting,
     onDeleteReport: removeSessionReport,
   })
+
+  useLayoutEffect(function restoreDeletionFocus() {
+    if (sessionPendingDeletion || !deletionFocusRef.current) return
+    const { trigger } = deletionFocusRef.current
+    deletionFocusRef.current = null
+
+    for (const target of [trigger, newChatButtonRef.current, chatMainRef.current]) {
+      if (!target?.isConnected || target.getClientRects().length === 0) continue
+      target.focus({ preventScroll: true })
+      if (document.activeElement === target) break
+    }
+  }, [sessionPendingDeletion])
+
+  function openSessionDeletion(sessionId: string, trigger: HTMLButtonElement | null) {
+    deletionFocusRef.current = { trigger }
+    requestSessionDeletion(sessionId)
+  }
 
   const {
     isSubmittingAnalysisReport, analysisReportSubmissionError, locationAnalysisReport,
@@ -622,11 +642,13 @@ function AiHomePage({ user }: { user: AuthSession['user'] }) {
         cancelSessionRename={cancelSessionRename}
         submitSessionRename={submitSessionRename}
         pinSession={pinSession}
-        requestSessionDeletion={requestSessionDeletion}
+        requestSessionDeletion={openSessionDeletion}
         handleLogout={handleLogout}
+        newChatButtonRef={newChatButtonRef}
+        isDeletionDialogOpen={sessionPendingDeletion !== null}
       />
 
-      <S.Workspace>
+      <S.Workspace inert={sessionPendingDeletion !== null}>
         <S.TopBar>
           <S.MobileBrandLogo src="/pingdom-logo.png" alt="Pingdom" />
           <LogoutButton type="button" onClick={handleLogout}>
@@ -637,6 +659,8 @@ function AiHomePage({ user }: { user: AuthSession['user'] }) {
         <S.ChatMain
           data-conversation={isCollectingCategory}
           data-transitioning={isTransitioningToConversation}
+          ref={chatMainRef}
+          tabIndex={-1}
         >
           {pendingPrompt ? (
             <S.FloatingPromptBubble
